@@ -1,7 +1,7 @@
 {
   "name": "seibi-study",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -10,7 +10,8 @@
     "build:all": "pnpm build && pnpm build:single",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "release": "pnpm build:all && node scripts/release.ts"
+    "release": "pnpm build:all && node scripts/release.ts",
+    "validate:content": "node scripts/validate-content.ts"
   },
   "dependencies": {
     "react": "^19.3.1",

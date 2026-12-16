@@ -153,8 +153,8 @@ export default function HomeView({
 
   const filterOptions: { value: PracticeFilter; label: string; count: number }[] = [
     { value: 'all', label: '全部', count: counts.all },
-    { value: 'ox', label: '1号 ○×', count: counts.ox },
-    { value: 'choice', label: '2号 4択', count: counts.choice },
+    { value: 'ox', label: '○×', count: counts.ox },
+    { value: 'choice', label: '4択', count: counts.choice },
   ];
 
   const canStart = filteredCount > 0;
@@ -203,12 +203,12 @@ export default function HomeView({
           <h2 className="quiz-entry-title">练习</h2>
           <span className="chip chip-amber quiz-entry-chip">{filteredCount} 题</span>
         </div>
-        <p className="quiz-entry-desc muted">按题型筛选官方例題，答完立即看中文与日文解析。</p>
+        <p className="quiz-entry-desc muted">按题型筛选题库，答完立即看中文与日文解析。</p>
 
         {totalQuestions === 0 && (
           <div className="quiz-empty-banner" role="status">
             <span className="chip chip-amber">题库准备中</span>
-            <span className="muted">官方例題正在录入，稍后即可开始练习。</span>
+            <span className="muted">题目正在录入，稍后即可开始练习。</span>
           </div>
         )}
 

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { getQuestionById } from '../../data';
 import { getQuestionStats, getWrongQuestionIds, type QuestionStat } from '../../lib/db';
 import type { QuizQuestion } from '../../types';
-import { formatAnswerValue, sourceBadgeOf } from './quizData';
+import { formatAnswerValue, plainJa, sourceBadgeOf } from './quizData';
 
 interface WrongListViewProps {
   onBack: () => void;
@@ -116,8 +116,13 @@ export default function WrongListView({ onBack, onStart }: WrongListViewProps) {
                       </span>
                     )}
                   </span>
-                  <span className="quiz-row-topic muted">{question.topicZh}</span>
-                  <span className="quiz-row-stem">{question.stemZh}</span>
+                  <span className="quiz-row-topic muted">
+                    {question.sourceLabel ? `${question.sourceLabel} · ` : ''}
+                    {question.topicZh}
+                  </span>
+                  <span className="quiz-row-stem" lang="ja">
+                    {plainJa(question.stemJa)}
+                  </span>
                 </button>
               </li>
             );

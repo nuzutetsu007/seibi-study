@@ -262,11 +262,28 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px 8px;
+}
+.quiz-qmeta-info {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  min-width: 0;
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+}
+.quiz-qmeta-info > span + span::before {
+  content: '·';
+  margin-right: 8px;
+  color: var(--text-3);
 }
 .quiz-qno {
   font-size: var(--fs-xs);
   color: var(--text-3);
+}
+.quiz-sourcelabel {
+  color: var(--text-2);
 }
 .quiz-topic {
   font-size: var(--fs-xs);
@@ -290,10 +307,6 @@
   font-weight: 600;
   line-height: 1.85;
   color: var(--text);
-}
-.quiz-stem-zh {
-  font-size: var(--fs-sm);
-  line-height: 1.6;
 }
 
 /* ○× 按钮 */
@@ -398,10 +411,6 @@
 .quiz-choice-ja {
   font-size: var(--fs-base);
   line-height: 1.7;
-}
-.quiz-choice-zh {
-  font-size: var(--fs-sm);
-  line-height: 1.5;
 }
 .quiz-choice.is-correct {
   border-color: var(--green);

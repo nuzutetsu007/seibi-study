@@ -32,11 +32,13 @@ export interface QuizItem {
   id: string;
   kind: QuestionKind;
   source: QuestionSource | null;
+  /** 出处标签（如 'JICA 令和3年1回 ガソリン'）；没有就省略 */
+  sourceLabel?: string;
   no: number | null;
   topicJa: string;
   topicZh: string;
+  /** 只保留日文原文（刷题界面按考试要求不显示题干 / 选项的中文翻译） */
   stemJa: string;
-  stemZh: string;
   figure?: string;
   choices: ChoiceOption[];
   answer: number;
@@ -45,8 +47,10 @@ export interface QuizItem {
   vocab: VocabItem[];
 }
 
+/** 选项只保留日文原文，丢弃可选的中文翻译（不进入渲染数据）。 */
 function asChoices(value: ChoiceOption[] | undefined): ChoiceOption[] {
-  return Array.isArray(value) ? value : [];
+  if (!Array.isArray(value)) return [];
+  return value.map((choice) => ({ ja: typeof choice?.ja === 'string' ? choice.ja : '' }));
 }
 
 function asVocab(value: VocabItem[] | undefined): VocabItem[] {
@@ -60,11 +64,11 @@ export function fromQuestion(q: QuizQuestion): QuizItem {
     id: q.id,
     kind: q.kind,
     source: q.source,
+    sourceLabel: q.sourceLabel || undefined,
     no: typeof q.no === 'number' ? q.no : null,
     topicJa: q.topicJa ?? '',
     topicZh: q.topicZh ?? '',
     stemJa: q.stemJa ?? '',
-    stemZh: q.stemZh ?? '',
     figure: q.figure,
     choices: asChoices(q.choices),
     answer: q.answer,
@@ -86,7 +90,6 @@ export function fromCheck(c: RecallCheck): QuizItem {
     topicJa: unit?.titleJa ?? '',
     topicZh: unit?.titleZh ?? '',
     stemJa: c.stemJa ?? '',
-    stemZh: c.stemZh ?? '',
     choices: asChoices(c.choices),
     answer: c.answer,
     explanationJa: c.explanationJa,
@@ -178,8 +181,14 @@ export function sourceBadgeOf(
   }
   if (item.source === 'tokutei-1') return { label: '1号 ○×', className: 'badge badge-amber' };
   if (item.source === 'tokutei-2') return { label: '2号 4択', className: 'badge badge-cyan' };
+  if (item.source === 'jica-3kyu') return { label: '過去問 4択', className: 'badge badge-cyan' };
   if (item.kind === 'ox') return { label: '○×', className: 'badge badge-amber' };
   return { label: '4択', className: 'badge badge-cyan' };
+}
+
+/** 去掉 `漢字《かんじ》` 的振假名标记，用于列表里的纯文本摘要。 */
+export function plainJa(text: string): string {
+  return text.replace(/《([^》]+)》/g, '');
 }
 
 export function modeLabelOf(mode: SessionMode): string {

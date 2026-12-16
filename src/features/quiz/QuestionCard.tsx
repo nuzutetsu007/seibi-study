@@ -40,8 +40,11 @@ export function QuestionCard({ item, ruby, selected, onSelect }: QuestionCardPro
     <article className="card quiz-qcard">
       <div className="quiz-qmeta">
         <span className={badge.className}>{badge.label}</span>
-        {item.no !== null && <span className="mono quiz-qno">No.{item.no}</span>}
-        {item.topicZh && <span className="quiz-topic">{item.topicZh}</span>}
+        <span className="quiz-qmeta-info">
+          {item.no !== null && <span className="mono">No.{item.no}</span>}
+          {item.sourceLabel && <span className="quiz-sourcelabel">{item.sourceLabel}</span>}
+          {item.topicZh && <span className="quiz-topic">{item.topicZh}</span>}
+        </span>
       </div>
 
       {fig && (
@@ -53,7 +56,6 @@ export function QuestionCard({ item, ruby, selected, onSelect }: QuestionCardPro
       <h1 className="quiz-stem" lang="ja">
         <RubyText text={item.stemJa} ruby={ruby} />
       </h1>
-      {item.stemZh && <p className="quiz-stem-zh muted">{item.stemZh}</p>}
 
       {item.kind === 'ox' && (
         <div className="quiz-ox-row" role="group" aria-label="○× 作答">
@@ -98,7 +100,6 @@ export function QuestionCard({ item, ruby, selected, onSelect }: QuestionCardPro
                   <span className="quiz-choice-ja" lang="ja">
                     <RubyText text={choice.ja} ruby={ruby} />
                   </span>
-                  {choice.zh && <span className="quiz-choice-zh muted">{choice.zh}</span>}
                   {answered && i === item.answer && (
                     <span className="quiz-choice-mark green">正解</span>
                   )}

@@ -20,14 +20,16 @@ export interface VocabItem {
 
 export interface ChoiceOption {
   ja: string;
-  zh: string;
+  /** 中文翻译（仅旧题保留；刷题界面按考试要求只显示日文原文，不使用此字段） */
+  zh?: string;
 }
 
-export type QuestionSource = 'tokutei-1' | 'tokutei-2';
+export type QuestionSource = 'tokutei-1' | 'tokutei-2' | 'jica-3kyu';
+
 export type QuestionKind = 'ox' | 'choice';
 
 export interface QuizQuestion {
-  /** 't1-01' … 't1-30'（1号○×），'t2-01' … 't2-40'（2号4択） */
+  /** t1-01…t1-30（1号○×）、t2-01…t2-40（2号4択）、新增 JICA 过去问 ○× 见各自前缀 */
   id: string;
   kind: QuestionKind;
   source: QuestionSource;
@@ -37,8 +39,10 @@ export interface QuizQuestion {
   topicZh: string;
   /** 纯日文题干（可含 `漢字《かんじ》` 标记） */
   stemJa: string;
-  /** 中文翻译 */
-  stemZh: string;
+  /** 中文翻译（仅旧题保留；刷题界面按考试要求只显示日文原文，不使用此字段） */
+  stemZh?: string;
+  /** 出处标签（如 'JICA 令和3年1回 ガソリン'），用于元信息显示 */
+  sourceLabel?: string;
   /** 图的关键字，对应 src/data/figures.ts 的 FIGURES；无图省略 */
   figure?: string;
   /** kind === 'choice' 时必填，4 个选项 */
