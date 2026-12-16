@@ -200,7 +200,7 @@ export function SettingsSheet({ open, onClose, storage }: SettingsSheetProps) {
               <div>
                 <div className="setting-label">存储后端</div>
                 <div className="setting-desc">
-                  {BACKEND_LABEL[storage.backend]} · {storage.persisted ? '已请求持久化' : '未确认持久化'}
+                  {BACKEND_LABEL[storage.backend]} · {storage.persisted ? '已持久化' : '未持久化'}
                 </div>
               </div>
               <span className={`badge ${storage.backend === 'indexeddb' ? 'badge-green' : 'badge-amber'}`}>

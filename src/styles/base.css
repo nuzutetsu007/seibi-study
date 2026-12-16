@@ -358,6 +358,7 @@ ruby rt {
   background: var(--red-soft);
   border-color: rgba(248, 113, 113, 0.35);
   color: var(--red);
+  white-space: nowrap;
 }
 .btn-sm {
   min-height: 36px;
@@ -425,6 +426,11 @@ ruby rt {
   color: var(--cyan);
   border-color: rgba(88, 196, 220, 0.3);
   background: var(--cyan-soft);
+}
+.badge-green {
+  color: var(--green);
+  border-color: rgba(52, 211, 153, 0.32);
+  background: var(--green-soft);
 }
 
 .divider {

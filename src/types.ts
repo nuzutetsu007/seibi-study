@@ -27,7 +27,7 @@ export type QuestionSource = 'tokutei-1' | 'tokutei-2';
 export type QuestionKind = 'ox' | 'choice';
 
 export interface QuizQuestion {
-  /** 't1-01' … 't1-23'（1号○×），'t2-01' … 't2-40'（2号4択） */
+  /** 't1-01' … 't1-30'（1号○×），'t2-01' … 't2-40'（2号4択） */
   id: string;
   kind: QuestionKind;
   source: QuestionSource;
