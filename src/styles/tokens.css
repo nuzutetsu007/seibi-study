@@ -1,0 +1,67 @@
+/* 设计 token：A「整備マニュアル」——石墨蓝黑 + 琥珀强调 + 青色术语 */
+:root {
+  color-scheme: dark;
+
+  /* 背景层次 */
+  --bg: #0a0d12;
+  --bg-elev: #0e131a;
+  --surface: #11161e;
+  --surface-2: #171e28;
+  --surface-3: #1d2633;
+
+  /* 描边 */
+  --border: #263241;
+  --border-soft: #1b2430;
+
+  /* 文字 */
+  --text: #e8edf2;
+  --text-2: #93a1b1;
+  --text-3: #5c6b7c;
+
+  /* 强调 */
+  --amber: #f5a524;
+  --amber-strong: #ffb84d;
+  --amber-ink: #1a1204;
+  --amber-soft: rgba(245, 165, 36, 0.12);
+  --amber-line: rgba(245, 165, 36, 0.4);
+
+  /* 术语 / 链接 */
+  --cyan: #58c4dc;
+  --cyan-soft: rgba(88, 196, 220, 0.12);
+
+  /* 语义 */
+  --green: #34d399;
+  --green-soft: rgba(52, 211, 153, 0.12);
+  --red: #f87171;
+  --red-soft: rgba(248, 113, 113, 0.12);
+
+  /* 字体 */
+  --font-sans:
+    -apple-system, BlinkMacSystemFont, 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Yu Gothic UI',
+    'Noto Sans JP', 'PingFang SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* 字号（rem 基准见 base.css，随字号设置缩放） */
+  --fs-xs: 0.72rem;
+  --fs-sm: 0.82rem;
+  --fs-base: 1rem;
+  --fs-body: 1.06rem;
+  --fs-md: 1.15rem;
+  --fs-lg: 1.35rem;
+  --fs-xl: 1.65rem;
+
+  /* 形状 / 间距 */
+  --radius-card: 14px;
+  --radius-btn: 10px;
+  --radius-pill: 999px;
+  --maxw: 560px;
+  --tabbar-h: 62px;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+
+  /* 动效 */
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --dur: 180ms;
+}
