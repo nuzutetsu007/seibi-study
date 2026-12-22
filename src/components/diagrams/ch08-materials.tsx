@@ -118,7 +118,7 @@ export function FuelDiagram() {
         markerEnd="url(#mat-fuel-arrow-cyan)"
       />
       <text x="198" y="58" fontSize="11" fill="var(--text)">
-        ・圧縮着火（ディーゼルエンジン）
+        ・圧縮着火（ディーゼル）
       </text>
       <text x="214" y="70" fontSize="9.5" fill="var(--text-3)">
         （高い圧縮で自然着火）
@@ -126,14 +126,14 @@ export function FuelDiagram() {
       <text x="198" y="92" fontSize="11" fill="var(--text)">
         ・粘度が高く、揮発性は低い
       </text>
-      <text x="198" y="116" fontSize="11" fill="var(--cyan)">
+      <text x="198" y="116" fontSize="10.5" fill="var(--cyan)">
         ・セタン価 ↑ → 着火性 ↑
       </text>
       <text x="214" y="128" fontSize="9.5" fill="var(--text-3)">
         （高いほど始動しやすい）
       </text>
       <text x="198" y="152" fontSize="11" fill="var(--text)">
-        ・硫黄分は浄化装置・環境に悪影響
+        ・硫黄分は浄化装置に悪影響
       </text>
       <text x="198" y="176" fontSize="11" fill="var(--text)">
         ・寒い地域では流動性に注意
@@ -555,7 +555,7 @@ export function MaterialsDiagram() {
         stroke="var(--text-3)"
         strokeWidth="1"
       />
-      <text x="79" y="198" fontSize="9.5" textAnchor="middle" fill="var(--text-3)">
+      <text x="79" y="198" fontSize="9" textAnchor="middle" fill="var(--text-3)">
         （下から 下塗り→中塗り→上塗り）
       </text>
 

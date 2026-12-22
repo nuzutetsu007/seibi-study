@@ -96,8 +96,8 @@ export function BrakeHydraulicDiagram() {
       <path d="M310 120 A 40 40 0 0 1 310 184" fill="none" stroke="var(--amber)" strokeWidth="5" strokeLinecap="round" />
       <circle cx="286" cy="152" r="8" fill="var(--border)" stroke="var(--text-3)" strokeWidth="1.5" />
 
-      <line x1="196" y1="130" x2="254" y2="138" stroke="var(--text-3)" strokeWidth="1" />
-      <text x="192" y="130" fontSize="10" fill="var(--text-2)" textAnchor="end">ブレーキ・シュー</text>
+      <line x1="220" y1="136" x2="252" y2="140" stroke="var(--text-3)" strokeWidth="1" />
+      <text x="216" y="136" fontSize="10" fill="var(--text-2)" textAnchor="end">ブレーキ・シュー</text>
       <text x="286" y="218" fontSize="10" fill="var(--text-2)" textAnchor="middle">ブレーキ・ドラム</text>
     </svg>
   );

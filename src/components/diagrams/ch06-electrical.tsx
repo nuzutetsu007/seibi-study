@@ -847,7 +847,7 @@ export function ControlDiagram() {
       <circle cx="180" cy="188" r="3" fill="var(--green)" />
       <line x1="28" y1="188" x2="332" y2="188" stroke="var(--green)" strokeWidth="1.5" />
       <line x1="28" y1="194" x2="332" y2="194" stroke="var(--green)" strokeWidth="1.5" />
-      <text x="338" y="180" textAnchor="end" fontSize="10" fill="var(--green)">
+      <text x="338" y="212" textAnchor="end" fontSize="10" fill="var(--green)">
         CAN通信（多重通信）
       </text>
     </svg>

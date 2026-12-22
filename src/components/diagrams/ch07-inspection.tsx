@@ -57,7 +57,7 @@ function InspectFlowDiagram() {
       {kinds.map((k, i) => {
         const x = 8 + i * 117;
         return (
-          <g key={k.title} transform={`translate(${x},20)`}>
+          <g key={k.title} transform={`translate(${x},24)`}>
             <rect
               x="0"
               y="0"
