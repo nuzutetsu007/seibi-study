@@ -6,6 +6,11 @@
  * （src/components/interactives/index.tsx 在运行时用 import.meta.glob 汇总，
  * 这里用显式清单是因为 scripts/validate-content.ts 是 Node 脚本，不能使用 import.meta.glob。）
  */
-export const INTERACTIVE_KEYS = ['sample-demo'] as const;
+export const INTERACTIVE_KEYS = [
+  'sample-demo',
+  'engine-four-stroke',
+  'engine-lubrication',
+  'engine-cooling',
+] as const;
 
 export type InteractiveKey = (typeof INTERACTIVE_KEYS)[number];
