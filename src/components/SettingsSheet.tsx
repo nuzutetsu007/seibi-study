@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  DAILY_NEW_CARDS_OPTIONS,
   exportBackup,
   importBackup,
   resetAll,
@@ -190,6 +191,28 @@ export function SettingsSheet({ open, onClose, storage }: SettingsSheetProps) {
                 >
                   大
                 </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="section-title">单词闪卡</div>
+          <div className="card">
+            <div className="setting-row">
+              <div>
+                <div className="setting-label">每日新词</div>
+                <div className="setting-desc">每天从词库里最多加入多少张新卡（0 = 不限）</div>
+              </div>
+              <div className="segmented" role="group" aria-label="每日新词上限">
+                {DAILY_NEW_CARDS_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    aria-pressed={(settings.dailyNewCards ?? 20) === opt.value}
+                    onClick={() => void updateSettings({ dailyNewCards: opt.value })}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
               </div>
             </div>
           </div>

@@ -33,12 +33,26 @@ export interface StorageInfo {
 export interface Settings {
   showFurigana: boolean;
   fontSize: 'md' | 'lg';
+  /** 每日新词上限（闪卡），默认 20；0 表示不限 */
+  dailyNewCards?: number;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
   showFurigana: true,
   fontSize: 'md',
+  dailyNewCards: 20,
 };
+
+export const DEFAULT_DAILY_NEW_CARDS = 20;
+
+/** 每日新词可选档位（0 = 不限）。 */
+export const DAILY_NEW_CARDS_OPTIONS: { value: number; label: string }[] = [
+  { value: 10, label: '10' },
+  { value: 20, label: '20' },
+  { value: 30, label: '30' },
+  { value: 50, label: '50' },
+  { value: 0, label: '不限' },
+];
 
 export type AttemptMode = 'practice' | 'review' | 'wrong';
 
@@ -342,9 +356,13 @@ export async function runStorageSelfTest(): Promise<StorageInfo & { ok: boolean 
 
 function normalizeSettings(raw: unknown): Settings {
   const src = (raw && typeof raw === 'object' ? raw : {}) as Partial<Settings>;
+  const rawDaily = typeof src.dailyNewCards === 'number' && Number.isFinite(src.dailyNewCards)
+    ? Math.max(0, Math.floor(src.dailyNewCards))
+    : undefined;
   return {
     showFurigana: typeof src.showFurigana === 'boolean' ? src.showFurigana : DEFAULT_SETTINGS.showFurigana,
     fontSize: src.fontSize === 'lg' ? 'lg' : 'md',
+    dailyNewCards: rawDaily ?? DEFAULT_DAILY_NEW_CARDS,
   };
 }
 
@@ -637,4 +655,124 @@ export async function importBackup(raw: unknown): Promise<void> {
 export async function resetAll(): Promise<void> {
   const backend = await getBackend();
   for (const store of STORES) await backend.clear(store);
+}
+
+/* ------------------------------------------------------------------ */
+/* 单词闪卡（独立区块；不改动上面既有函数行为）                          */
+/* ------------------------------------------------------------------ */
+
+/** 设置 store 里 'flashcards' 的当日计数（零迁移；未使用新 store）。 */
+export interface FlashcardsDailyLog {
+  date: string; // 'YYYY-MM-DD'（本地时区）
+  newDone: number;
+}
+
+export function localDateKey(date: Date = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+export async function getFlashcardsDailyLog(): Promise<FlashcardsDailyLog> {
+  try {
+    const backend = await getBackend();
+    const record = await backend.get<{ key: string; date?: unknown; newDone?: unknown }>(
+      'settings',
+      'flashcards',
+    );
+    const today = localDateKey();
+    if (!record || record.date !== today) return { date: today, newDone: 0 };
+    return {
+      date: today,
+      newDone: typeof record.newDone === 'number' && record.newDone > 0 ? Math.floor(record.newDone) : 0,
+    };
+  } catch (err) {
+    console.warn('[flashcards] 读取每日计数失败', err);
+    return { date: localDateKey(), newDone: 0 };
+  }
+}
+
+export async function saveFlashcardsDailyLog(log: FlashcardsDailyLog): Promise<void> {
+  try {
+    const backend = await getBackend();
+    await backend.put('settings', { key: 'flashcards', date: log.date, newDone: log.newDone });
+  } catch (err) {
+    console.warn('[flashcards] 保存每日计数失败', err);
+  }
+}
+
+/** 读取全部 vocab SRS 卡（kind === 'vocab' 或 id 前缀 v:）。 */
+export async function getVocabSrsCards(): Promise<SrsCard[]> {
+  const cards = await getSrsCards();
+  return cards.filter((card) => card.kind === 'vocab' || card.id.startsWith('v:'));
+}
+
+/** 全部到期 vocab 卡（due <= now，按 due 升序）。 */
+export async function getDueVocabCards(now: Date = new Date()): Promise<SrsCard[]> {
+  const cards = await getVocabSrsCards();
+  return cards
+    .filter((card) => isDue(card, now))
+    .sort((a, b) => Date.parse(a.due) - Date.parse(b.due));
+}
+
+/** vocab 卡的 itemId（去掉 v: 前缀，并对 term 做规范化）。 */
+export function vocabIdOfCard(card: SrsCard): string {
+  const raw = card.id.startsWith('v:') ? card.id.slice(2) : card.id;
+  return raw.trim().replace(/[\s\u3000]+/g, ' ').toLowerCase();
+}
+
+/** 某天内已学过的 vocab 卡 term 集合（本地日期，用于今日已学 / 新卡计数互备）。 */
+export function vocabTermsReviewedOn(cards: SrsCard[], dayKey: string): Set<string> {
+  const out = new Set<string>();
+  for (const card of cards) {
+    if (!card.lastReviewedAt) continue;
+    const d = new Date(card.lastReviewedAt);
+    if (Number.isNaN(d.getTime())) continue;
+    if (localDateKey(d) === dayKey) out.add(vocabIdOfCard(card));
+  }
+  return out;
+}
+
+/** 连续打卡天数：从今天（或昨天）往前数，有多少个连续日期出现过 vocab 复习。 */
+export function computeVocabStreak(
+  cards: SrsCard[],
+  now: Date = new Date(),
+): { streak: number; lastDay: string | null; activeDays: number } {
+  const days = new Set<string>();
+  for (const card of cards) {
+    if (!card.lastReviewedAt) continue;
+    const d = new Date(card.lastReviewedAt);
+    if (Number.isNaN(d.getTime())) continue;
+    days.add(localDateKey(d));
+  }
+  if (days.size === 0) return { streak: 0, lastDay: null, activeDays: 0 };
+
+  // 从今天开始；如果今天还没学，则从昨天开始算（不打断昨天结束的 streak）
+  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  let cursor = start;
+  if (!days.has(localDateKey(cursor))) {
+    cursor = new Date(cursor.getTime() - 24 * 60 * 60 * 1000);
+    if (!days.has(localDateKey(cursor))) {
+      const sorted = [...days].sort();
+      return { streak: 0, lastDay: sorted[sorted.length - 1] ?? null, activeDays: days.size };
+    }
+  }
+  let streak = 0;
+  while (days.has(localDateKey(cursor))) {
+    streak += 1;
+    cursor = new Date(cursor.getTime() - 24 * 60 * 60 * 1000);
+  }
+  const sorted = [...days].sort();
+  return { streak, lastDay: sorted[sorted.length - 1] ?? null, activeDays: days.size };
+}
+
+/** 今日已完成的 vocab 评价次数（按 lastReviewedAt 当天统计，含重复复习）。 */
+export function vocabReviewsOn(cards: SrsCard[], dayKey: string): number {
+  let count = 0;
+  for (const card of cards) {
+    if (!card.lastReviewedAt) continue;
+    const d = new Date(card.lastReviewedAt);
+    if (Number.isNaN(d.getTime())) continue;
+    if (localDateKey(d) === dayKey) count += 1;
+  }
+  return count;
 }

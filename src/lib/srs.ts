@@ -3,7 +3,14 @@
  * 题目（kind: 'question'）和阅读单元自测（kind: 'check'）共用同一套卡片。
  */
 
-export type SrsKind = 'question' | 'check';
+export type SrsKind = 'question' | 'check' | 'vocab';
+
+/** 卡片 id 前缀：q: 题目 / c: 阅读自测 / v: 单词闪卡 */
+const KIND_PREFIX: Record<SrsKind, string> = {
+  question: 'q',
+  check: 'c',
+  vocab: 'v',
+};
 
 /** 0 忘记 / 1 模糊 / 2 记得 / 3 秒答 */
 export type Grade = 0 | 1 | 2 | 3;
@@ -34,7 +41,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const MIN_MS = 60 * 1000;
 
 export function cardId(kind: SrsKind, itemId: string): string {
-  return `${kind === 'question' ? 'q' : 'c'}:${itemId}`;
+  return `${KIND_PREFIX[kind]}:${itemId}`;
 }
 
 function clampEase(value: number): number {

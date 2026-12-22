@@ -239,7 +239,7 @@ ruby rt {
 
 .tabbar-inner {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, 1fr);
   width: 100%;
   max-width: var(--maxw);
   margin: 0 auto;
