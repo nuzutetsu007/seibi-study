@@ -638,14 +638,14 @@ export function ChassisTireDiagram() {
       />
 
       {/* 下段左：星形締付順 */}
-      <text x="18" y="154" fontSize="11" fontWeight="600" fill="var(--text)">
+      <text x="10" y="154" fontSize="11" fontWeight="600" fill="var(--text)">
         締付順（星形）
       </text>
       {/* ハブ */}
       <circle
-        cx="92"
-        cy="181"
-        r="33"
+        cx="100"
+        cy="180"
+        r="30"
         fill="none"
         stroke="var(--border)"
         strokeWidth="1.2"
@@ -653,19 +653,19 @@ export function ChassisTireDiagram() {
       />
       {/* 星形の順路：1→3→5→2→4 */}
       <path
-        d="M92,168 L103,193 L73,179 L111,179 L81,193 Z"
+        d="M100,168 L110,191 L82,178 L118,178 L90,191 Z"
         fill="none"
         stroke="var(--amber)"
         strokeWidth="1.4"
         strokeLinejoin="round"
         markerEnd="url(#chassis-tire-arrow-amber)"
       />
-      <circle cx="92" cy="181" r="9" fill="var(--surface-2)" stroke="var(--text-2)" />
+      <circle cx="100" cy="180" r="9" fill="var(--surface-2)" stroke="var(--text-2)" />
       {lugs.map(({ n, x, y }) => (
         <g key={n}>
-          <circle cx={x} cy={y} r="3" fill="var(--text)" />
+          <circle cx={x + 8} cy={y} r="3" fill="var(--text)" />
           <text
-            x={x}
+            x={x + 8}
             y={y - 6}
             fontSize="10"
             fill="var(--text-2)"

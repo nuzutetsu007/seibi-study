@@ -369,8 +369,8 @@ export function FuelEfiDiagram() {
         stroke="var(--cyan)"
         strokeWidth="1.3"
       />
-      <line x1="336" y1="59" x2="328" y2="86" stroke="var(--text-3)" strokeWidth="1" />
-      <text x="348" y="96" fontSize="9.5" fill="var(--text-2)" textAnchor="end">
+      <line x1="336" y1="59" x2="328" y2="80" stroke="var(--text-3)" strokeWidth="1" />
+      <text x="348" y="93" fontSize="9.5" fill="var(--text-2)" textAnchor="end">
         圧力レギュレータ
       </text>
 
@@ -385,7 +385,7 @@ export function FuelEfiDiagram() {
         stroke="var(--amber)"
         strokeWidth="1.4"
       />
-      <text x="280" y="100" fontSize="9.5" fill="var(--amber)" textAnchor="middle">
+      <text x="262" y="100" fontSize="9.5" fill="var(--amber)" textAnchor="middle">
         インジェクタ
       </text>
       <path
@@ -565,7 +565,7 @@ export function FuelDieselDiagram() {
       <text x="313" y="82" fontSize="9.5" fill="var(--amber)" textAnchor="middle">
         噴射ノズル
       </text>
-      <line x1="286" y1="78" x2="304" y2="76" stroke="var(--text-3)" strokeWidth="0.9" />
+      <line x1="290" y1="80" x2="304" y2="74" stroke="var(--text-3)" strokeWidth="0.9" />
 
       {/* エンジン */}
       <rect
@@ -690,14 +690,14 @@ export function FuelDieselDiagram() {
 
       {/* 戻り燃料の注記 */}
       <path
-        d="M302,44 H344 V62"
+        d="M302,44 H344 V38"
         fill="none"
         stroke="var(--cyan)"
         strokeWidth="1.2"
         strokeDasharray="4 3"
         markerEnd="url(#fuel-d-cyan)"
       />
-      <text x="346" y="76" fontSize="9" fill="var(--cyan)" textAnchor="end">
+      <text x="344" y="56" fontSize="9" fill="var(--cyan)" textAnchor="end">
         戻り燃料
       </text>
     </svg>

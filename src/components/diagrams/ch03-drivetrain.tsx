@@ -24,20 +24,20 @@ export function ClutchDiagram() {
       </title>
 
       {/* トップ側ラベル */}
-      <text x="50" y="22" textAnchor="middle" fontSize="11" fill="var(--text)">
+      <text x="50" y="22" textAnchor="middle" fontSize="10" fill="var(--text)">
         フライホイール
       </text>
       <line x1="52" y1="27" x2="56" y2="40" stroke="var(--text-3)" strokeWidth="1" />
 
-      <text x="140" y="22" textAnchor="middle" fontSize="11" fill="var(--text)">
+      <text x="152" y="22" textAnchor="middle" fontSize="10" fill="var(--text)">
         クラッチ・ディスク
       </text>
-      <line x1="124" y1="27" x2="100" y2="46" stroke="var(--text-3)" strokeWidth="1" />
+      <line x1="132" y1="27" x2="100" y2="46" stroke="var(--text-3)" strokeWidth="1" />
 
-      <text x="252" y="22" textAnchor="middle" fontSize="11" fill="var(--amber)">
+      <text x="288" y="22" textAnchor="middle" fontSize="10" fill="var(--amber)">
         ダイアフラム・スプリング
       </text>
-      <line x1="212" y1="28" x2="156" y2="64" stroke="var(--amber)" strokeWidth="1" />
+      <line x1="258" y1="27" x2="156" y2="64" stroke="var(--amber)" strokeWidth="1" />
 
       {/* センターライン（入力軸） */}
       <rect
@@ -135,10 +135,10 @@ export function ClutchDiagram() {
       </text>
       <line x1="78" y1="182" x2="90" y2="154" stroke="var(--text-3)" strokeWidth="1" />
 
-      <text x="178" y="196" textAnchor="middle" fontSize="11" fill="var(--green)">
+      <text x="196" y="196" textAnchor="middle" fontSize="11" fill="var(--green)">
         プレッシャ・プレート
       </text>
-      <line x1="150" y1="184" x2="132" y2="160" stroke="var(--green)" strokeWidth="1" />
+      <line x1="168" y1="184" x2="132" y2="160" stroke="var(--green)" strokeWidth="1" />
 
       <text x="300" y="196" textAnchor="middle" fontSize="11" fill="var(--cyan)">
         レリーズ・ベアリング
@@ -444,7 +444,7 @@ export function AtDiagram() {
       <text x="86" y="166" textAnchor="middle" fontSize="9" fill="var(--text-2)">
         ATF（油）で動力を伝える
       </text>
-      <text x="86" y="180" textAnchor="middle" fontSize="9" fill="var(--text-3)">
+      <text x="86" y="176" textAnchor="middle" fontSize="9" fill="var(--text-3)">
         ロックアップ・クラッチ内蔵
       </text>
 

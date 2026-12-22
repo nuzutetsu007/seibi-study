@@ -688,7 +688,7 @@ function LubricationDiagram() {
         strokeDasharray="4 3"
         markerEnd="url(#el-gray)"
       />
-      <text x="38" y="172" fontSize="10" fill="var(--text-3)">
+      <text x="38" y="182" fontSize="10" fill="var(--text-3)">
         戻り油
       </text>
     </svg>
