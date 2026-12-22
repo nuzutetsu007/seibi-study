@@ -12,6 +12,10 @@ export const INTERACTIVE_KEYS = [
   'drive-gear-ratio',
   'drive-differential',
   'chassis-suspension',
+  'brake-hydraulic',
+  'inspect-caliper',
+  'inspect-check',
+  'mat-safety',
 ] as const;
 
 export type InteractiveKey = (typeof INTERACTIVE_KEYS)[number];
