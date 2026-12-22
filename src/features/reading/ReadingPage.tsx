@@ -257,6 +257,8 @@ export default function ReadingPage() {
     refreshProgress();
   }, [refreshProgress]);
 
+  const resume = useMemo(() => resolveReadingUnit(lastReading), [lastReading]);
+
   if (active) {
     return (
       <UnitReader
@@ -270,8 +272,6 @@ export default function ReadingPage() {
       />
     );
   }
-
-  const resume = useMemo(() => resolveReadingUnit(lastReading), [lastReading]);
 
   return (
     <div className="reading reading-overview">
