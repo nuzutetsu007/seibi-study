@@ -19,6 +19,9 @@ export const INTERACTIVE_KEYS = [
   'elec-rectifier',
   'elec-firing-order',
   'elec-battery-starter',
+  'engine-four-stroke',
+  'engine-lubrication',
+  'engine-cooling',
 ] as const;
 
 export type InteractiveKey = (typeof INTERACTIVE_KEYS)[number];

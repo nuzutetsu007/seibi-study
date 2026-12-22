@@ -1387,3 +1387,294 @@
     padding: 12px;
   }
 }
+
+/* ================================================================ */
+/* エンジン章交互（maps/engine-canvas.tsx）                          */
+/* ================================================================ */
+
+.interactive-engine {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.engine-analogy {
+  font-size: var(--fs-xs);
+  line-height: 1.55;
+}
+.engine-four-stage,
+.engine-lube-stage,
+.engine-cool-stage {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--border-soft);
+  border-radius: 12px;
+  background: var(--surface);
+  overflow: hidden;
+}
+.engine-four-stage svg,
+.engine-lube-stage svg,
+.engine-cool-stage svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+/* 状態グリッド */
+.engine-status-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+.engine-status-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 8px;
+  min-width: 0;
+  border: 1px solid var(--border-soft);
+  border-radius: 9px;
+  background: var(--surface-2);
+}
+.engine-status-item--gas {
+  grid-column: 1 / -1;
+}
+.engine-status-label {
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+.engine-status-value {
+  font-size: var(--fs-sm);
+  line-height: 1.4;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.engine-status-value--strong {
+  font-weight: 700;
+  color: var(--amber);
+}
+.engine-status-value--open {
+  color: var(--cyan);
+}
+.engine-status-value--open-amber {
+  color: var(--amber);
+}
+.engine-gas-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 5px;
+  border-radius: 50%;
+  vertical-align: -1px;
+}
+.engine-live {
+  margin: 0;
+  min-height: 1.4em;
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+}
+
+/* 操作 */
+.engine-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.engine-slider-label {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text);
+}
+.engine-slider {
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  accent-color: var(--amber);
+  cursor: pointer;
+}
+.engine-btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.engine-btn {
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-btn);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  font-family: inherit;
+  cursor: pointer;
+  transition: border-color var(--dur) var(--ease), background var(--dur) var(--ease);
+}
+.engine-btn:hover:not(:disabled) {
+  border-color: var(--amber-line);
+  background: var(--surface-3);
+}
+.engine-btn:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 2px;
+}
+.engine-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.engine-note {
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+}
+.engine-scale-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 4px;
+  font-size: 0.65rem;
+}
+
+/* 行程ステップ（四冲程） */
+.engine-stroke-list {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.engine-stroke-step {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 6px 2px;
+  border: 1px solid var(--border-soft);
+  border-radius: 8px;
+  background: var(--surface-2);
+  text-align: center;
+}
+.engine-stroke-step--active {
+  border-color: var(--amber);
+  background: var(--amber-soft);
+}
+.engine-stroke-no {
+  font-size: 0.65rem;
+  color: var(--text-3);
+}
+.engine-stroke-name {
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  color: var(--text);
+}
+.engine-stroke-angle {
+  font-size: 0.6rem;
+  color: var(--text-3);
+}
+
+/* 潤滑ステップ */
+.engine-lube-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.engine-lube-step-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  font-family: inherit;
+  cursor: pointer;
+}
+.engine-lube-step-btn--active {
+  border-color: var(--amber);
+  background: var(--amber-soft);
+  color: var(--amber);
+}
+.engine-lube-step-btn:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 2px;
+}
+.engine-role-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px;
+  border: 1px solid var(--border-soft);
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+.engine-role-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  font-size: var(--fs-sm);
+}
+.engine-role-desc {
+  margin: 0;
+  font-size: var(--fs-xs);
+  line-height: 1.55;
+}
+.engine-role-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.engine-tags {
+  margin: 0;
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+}
+
+/* 冷却 POE / 警告 */
+.engine-poe {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--cyan-soft);
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+.engine-poe-q {
+  margin: 0;
+  font-size: var(--fs-sm);
+  line-height: 1.55;
+}
+.engine-poe-feedback {
+  margin: 0;
+  padding: 8px 10px;
+  border-left: 3px solid var(--cyan);
+  border-radius: 6px;
+  background: var(--cyan-soft);
+  font-size: var(--fs-xs);
+  line-height: 1.55;
+}
+.engine-warning {
+  padding: 8px 10px;
+  border: 1px solid var(--red);
+  border-radius: 9px;
+  background: var(--red-soft);
+  color: var(--red);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+/* 狭幅調整 */
+@media (max-width: 360px) {
+  .engine-status-grid {
+    grid-template-columns: 1fr;
+  }
+  .engine-stroke-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
