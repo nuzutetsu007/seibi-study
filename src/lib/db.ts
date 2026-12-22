@@ -496,6 +496,46 @@ export async function getAllUnitProgress(): Promise<Record<string, UnitProgress>
 }
 
 /* ------------------------------------------------------------------ */
+/* 阅读位置记忆                                                        */
+/* ------------------------------------------------------------------ */
+
+export interface LastReadingUnit {
+  unitId: string;
+  chapterId: string;
+  openedAt: string;
+}
+
+const LAST_READING_KEY = 'reading';
+
+function normalizeLastReading(raw: unknown): LastReadingUnit | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const src = raw as Partial<LastReadingUnit>;
+  if (typeof src.unitId !== 'string' || !src.unitId) return null;
+  if (typeof src.chapterId !== 'string' || !src.chapterId) return null;
+  if (typeof src.openedAt !== 'string' || !src.openedAt) return null;
+  return { unitId: src.unitId, chapterId: src.chapterId, openedAt: src.openedAt };
+}
+
+/** 读取上一次打开的阅读单元；没有记录时返回 null。 */
+export async function getLastReadingUnit(): Promise<LastReadingUnit | null> {
+  const backend = await getBackend();
+  const record = await backend.get<{ key: string; reading?: unknown }>('settings', LAST_READING_KEY);
+  return normalizeLastReading(record?.reading);
+}
+
+/** 记录最近打开的阅读单元和打开时间（存于 settings store，不改变备份格式）。 */
+export async function saveLastReadingUnit(
+  unitId: string,
+  chapterId: string,
+  openedAt: string = new Date().toISOString(),
+): Promise<LastReadingUnit> {
+  const next: LastReadingUnit = { unitId, chapterId, openedAt };
+  const backend = await getBackend();
+  await backend.put('settings', { key: LAST_READING_KEY, reading: next });
+  return next;
+}
+
+/* ------------------------------------------------------------------ */
 /* 生词本                                                              */
 /* ------------------------------------------------------------------ */
 

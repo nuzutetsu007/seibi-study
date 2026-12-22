@@ -208,6 +208,100 @@
 }
 
 /* ------------------------------------------------------------------ */
+/* 继续上次阅读                                                        */
+/* ------------------------------------------------------------------ */
+
+.reading-resume-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  margin: 0 0 16px;
+  padding: 13px 12px 13px 14px;
+  text-align: left;
+  color: var(--text);
+  cursor: pointer;
+  border-color: var(--amber-line);
+  background:
+    linear-gradient(160deg, rgba(245, 165, 36, 0.1), transparent 60%),
+    var(--surface);
+  transition:
+    background var(--dur) var(--ease),
+    border-color var(--dur) var(--ease),
+    transform var(--dur) var(--ease);
+}
+.reading-resume-card:active {
+  transform: scale(0.99);
+  background: var(--surface-2);
+}
+.reading-resume-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  color: var(--amber);
+  background: var(--amber-soft);
+  border: 1px solid var(--amber-line);
+}
+.reading-resume-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.reading-resume-kicker {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  color: var(--amber);
+  letter-spacing: 0.04em;
+}
+.reading-resume-title {
+  font-size: var(--fs-base);
+  font-weight: 700;
+  line-height: 1.4;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.reading-resume-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+}
+.reading-resume-action {
+  flex: none;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  color: var(--amber);
+  white-space: nowrap;
+}
+.reading-unit-card--last {
+  border-color: var(--amber-line);
+}
+.reading-last-hint {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 10px;
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+}
+.reading-last-hint-label {
+  font-weight: 700;
+  color: var(--amber);
+}
+
+/* ------------------------------------------------------------------ */
 /* 单元阅读：工具条与标题                                               */
 /* ------------------------------------------------------------------ */
 
