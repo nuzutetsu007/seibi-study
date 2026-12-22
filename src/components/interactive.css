@@ -124,3 +124,300 @@
     padding: 18px 16px;
   }
 }
+
+/* ================================================================== */
+/* 电气装置交互（maps/elec-canvas.tsx）：elec-rectifier / elec-firing-order /  */
+/* elec-battery-starter                                               */
+/* ================================================================== */
+
+.elec-root {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  color: var(--text);
+}
+
+.elec-dark {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 12px;
+  background: var(--bg-elev);
+  border: 1px solid var(--border-soft);
+  min-width: 0;
+}
+
+.elec-lead-ja {
+  margin: 0;
+  font-size: var(--fs-sm);
+  line-height: 1.65;
+  color: var(--text-2);
+}
+.elec-lead-ja b {
+  color: var(--cyan);
+  font-weight: 700;
+}
+.elec-lead-ja .elec-accent {
+  color: var(--amber);
+}
+
+.elec-svg,
+.elec-wave-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-width: 100%;
+  overflow: visible;
+}
+
+.elec-part--btn {
+  cursor: pointer;
+  outline: none;
+}
+.elec-part--btn:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 2px;
+}
+
+.elec-wire {
+  animation: elec-dash 0.8s linear infinite;
+  stroke-dasharray: 6 6;
+}
+@keyframes elec-dash {
+  to {
+    stroke-dashoffset: -12;
+  }
+}
+
+.elec-wave-box {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border-soft);
+  min-width: 0;
+}
+.elec-wave-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.elec-mini-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: var(--radius-pill);
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  white-space: nowrap;
+}
+.elec-mini-chip--cyan {
+  color: var(--cyan);
+  background: var(--cyan-soft);
+  border-color: rgba(88, 196, 220, 0.32);
+}
+.elec-wave-caption {
+  margin: 0;
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+}
+
+.elec-status-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--border-soft);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+}
+.elec-status-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-weight: 600;
+}
+.elec-status-sub {
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+}
+.elec-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--text-3);
+  flex: none;
+}
+.elec-dot--amber {
+  background: var(--amber);
+  box-shadow: 0 0 0 3px var(--amber-soft);
+}
+.elec-complete {
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: 9px;
+  font-size: var(--fs-sm);
+  color: var(--green);
+  background: var(--green-soft);
+  border: 1px solid rgba(52, 211, 153, 0.32);
+}
+
+.elec-ctrl-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.elec-chip-btn {
+  min-height: 44px;
+  padding: 8px 12px;
+  font-size: var(--fs-sm);
+  white-space: normal;
+  text-align: left;
+}
+.elec-chip-btn[aria-pressed='true'] {
+  background: var(--amber-soft);
+  border-color: var(--amber-line);
+  color: var(--amber);
+}
+.elec-chip-btn--crank[aria-pressed='true'] {
+  background: var(--red-soft);
+  border-color: rgba(248, 113, 113, 0.4);
+  color: var(--red);
+}
+
+.elec-range-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  font-size: var(--fs-sm);
+  flex: 1 1 160px;
+  min-width: 0;
+}
+.elec-range-label input[type='range'] {
+  flex: 1 1 auto;
+  min-width: 60px;
+  accent-color: var(--amber);
+}
+.elec-range-value {
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+  white-space: nowrap;
+  min-width: 4.5em;
+  text-align: right;
+}
+
+/* 点火顺序 1-3-4-2 按钮条 */
+.elec-fire-order {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.elec-fire-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.elec-fire-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 50%;
+  border: 2px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: var(--fs-base);
+  font-weight: 700;
+  transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+.elec-fire-btn.is-lit {
+  background: var(--amber);
+  color: var(--amber-ink);
+}
+.elec-fire-arrow {
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+}
+
+/* 蓄电池/起动机：部件说明 */
+.elec-part-info {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--border-soft);
+  min-width: 0;
+}
+.elec-part-info-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: var(--fs-sm);
+}
+.elec-part-role-ja {
+  margin: 0;
+  font-size: var(--fs-sm);
+  line-height: 1.65;
+  color: var(--text);
+}
+.elec-part-role-zh {
+  margin: 0;
+  font-size: var(--fs-sm);
+  line-height: 1.6;
+}
+.elec-part-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+.elec-tab {
+  min-height: 44px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  line-height: 1.35;
+}
+.elec-tab[aria-pressed='true'] {
+  color: var(--amber);
+  border-color: var(--amber-line);
+  background: var(--amber-soft);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .elec-wire {
+    animation: none;
+    stroke-dasharray: none;
+  }
+}
+
+@media (min-width: 480px) {
+  .elec-dark {
+    padding: 12px;
+  }
+}
