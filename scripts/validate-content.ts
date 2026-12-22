@@ -123,6 +123,46 @@ console.log(
   `题库合计: ${allQuestions.length} 题 | 来源 ${JSON.stringify(bySource)} | 题型 ${JSON.stringify(byKind)}`,
 );
 
+/* ---------------- 交互式图示注册表 ---------------- */
+
+const interactiveDir = resolve(root, 'src/components/interactives');
+const interactiveKeysFile = resolve(interactiveDir, 'keys.ts');
+const interactiveKeysFromKeysTs = new Set<string>();
+const interactiveKeysFromMaps = new Set<string>();
+const INTERACTIVE_KINDS = new Set(['canvas', 'state', 'game']);
+
+if (existsSync(interactiveKeysFile)) {
+  const src = readFileSync(interactiveKeysFile, 'utf8');
+  const m = src.match(/INTERACTIVE_KEYS\s*=\s*\[([\s\S]*?)\]/);
+  if (m) {
+    for (const s of m[1].matchAll(/['"]([^'"]+)['"]/g)) interactiveKeysFromKeysTs.add(s[1]);
+  }
+}
+const mapsDir = resolve(interactiveDir, 'maps');
+if (existsSync(mapsDir)) {
+  for (const f of readdirSync(mapsDir).filter((n) => n.endsWith('.tsx'))) {
+    const src = readFileSync(resolve(mapsDir, f), 'utf8');
+    // 抓取 `export default { 'key': Component, ... }` 里的对象字面量键（容许 satisfies / ; 结尾）
+    const def = src.match(/export\s+default\s+\{([\s\S]*?)\}\s*(?:satisfies[\s\S]*?|;|$)/m);
+    if (!def) continue;
+    for (const s of def[1].matchAll(/['"]([^'"]+)['"]\s*:/g)) interactiveKeysFromMaps.add(s[1]);
+  }
+}
+for (const k of interactiveKeysFromMaps) {
+  if (!interactiveKeysFromKeysTs.has(k)) {
+    warn(`[interactives] maps/*.tsx 注册了未在 keys.ts 声明的 key: ${k}`);
+  }
+}
+for (const k of interactiveKeysFromKeysTs) {
+  if (!interactiveKeysFromMaps.has(k)) {
+    warn(`[interactives] keys.ts 声明了但 maps/*.tsx 未注册的 key: ${k}`);
+  }
+}
+const interactiveKeys = new Set<string>([...interactiveKeysFromKeysTs, ...interactiveKeysFromMaps]);
+console.log(
+  `交互注册表: keys.ts ${interactiveKeysFromKeysTs.size} 个 | maps ${interactiveKeysFromMaps.size} 个 | 合计 ${interactiveKeys.size} 个`,
+);
+
 /* ---------------- 章节 ---------------- */
 
 const chapterDir = resolve(root, 'src/data/chapters');
@@ -204,6 +244,28 @@ for (const file of chapterFiles) {
     }
     if (!Array.isArray(unit.keywords) || unit.keywords.length < 3) {
       warn(`${tag} keywords 少于 3 个`);
+    }
+    if (unit.interactive !== undefined) {
+      const spec = unit.interactive;
+      if (typeof spec !== 'object' || spec === null) {
+        warn(`${tag} interactive 不是对象`);
+      } else {
+        if (!isNonEmptyString(spec.key)) {
+          warn(`${tag} interactive.key 必须是非空字符串`);
+        } else if (!interactiveKeys.has(spec.key)) {
+          warn(`${tag} interactive.key 不在交互注册表中: ${spec.key}`);
+        }
+        if (!INTERACTIVE_KINDS.has(String(spec.kind))) {
+          warn(`${tag} interactive.kind 非法: ${String(spec.kind)}（应为 canvas/state/game）`);
+        }
+        if (spec.checkId !== undefined) {
+          if (!isNonEmptyString(spec.checkId)) {
+            warn(`${tag} interactive.checkId 必须是非空字符串`);
+          } else if (!Array.isArray(unit.checks) || !unit.checks.some((c) => c.id === spec.checkId)) {
+            warn(`${tag} interactive.checkId 不存在于该单元 checks: ${spec.checkId}`);
+          }
+        }
+      }
     }
   }
   console.log(
