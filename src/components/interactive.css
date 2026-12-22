@@ -1,0 +1,126 @@
+/* 交互式图示容器（.interactive- 前缀） */
+
+.reading-interactive-card {
+  margin-top: 14px;
+  padding: 16px 14px;
+  border-color: var(--border);
+  background:
+    linear-gradient(165deg, rgba(88, 196, 220, 0.06), transparent 55%),
+    var(--surface);
+}
+.interactive-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.interactive-kind {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+/* 交互本体区域：不抢焦点、可横向不溢出，移动端触控宽容 */
+.interactive-body {
+  position: relative;
+  min-width: 0;
+  border-radius: 12px;
+  overflow: hidden;
+  touch-action: manipulation;
+}
+.interactive-body:focus-within {
+  outline: 1px solid var(--amber-line);
+  outline-offset: 2px;
+}
+
+/* 未注册 key 的低调占位（仿 .diagram-missing） */
+.interactive-missing {
+  display: grid;
+  place-items: center;
+  min-height: 120px;
+  border: 1px dashed var(--border);
+  border-radius: 12px;
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+}
+
+/* 标题 / 说明 */
+.interactive-caption {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.interactive-caption-ja {
+  font-size: var(--fs-sm);
+  line-height: 1.7;
+  color: var(--text);
+}
+.interactive-caption-zh {
+  font-size: var(--fs-sm);
+  line-height: 1.6;
+}
+
+/* 交互后校验 */
+.interactive-check {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--border-soft);
+}
+.interactive-check-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+/* 示例组件（maps/sample.tsx） */
+.interactive-demo {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border-soft);
+}
+.interactive-demo-text {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  line-height: 1.55;
+}
+.interactive-demo-meta {
+  font-size: var(--fs-xs);
+}
+.interactive-demo-btn {
+  align-self: flex-start;
+  min-height: 44px;
+  padding: 8px 14px;
+  font-size: var(--fs-sm);
+}
+
+/* 常规动画降级：子组件应自行检查 prefers-reduced-motion，这里兜底关闭容器过渡 */
+@media (prefers-reduced-motion: reduce) {
+  .reading-interactive-card,
+  .reading-interactive-card * {
+    scroll-behavior: auto !important;
+  }
+  .reading-interactive-card *,
+  .reading-interactive-card *::before,
+  .reading-interactive-card *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}
+
+@media (min-width: 640px) {
+  .reading-interactive-card {
+    padding: 18px 16px;
+  }
+}

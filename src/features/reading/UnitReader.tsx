@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Diagram } from '../../components/Diagram';
+import { Interactive } from '../../components/Interactive';
+import '../../components/interactive.css';
 import { RubyText } from '../../components/RubyText';
 import {
   addVocab,
@@ -595,6 +597,10 @@ export default function UnitReader({
             </figcaption>
           )}
         </section>
+      )}
+
+      {unit.interactive && (
+        <Interactive unit={unit} spec={unit.interactive} ruby={settings.showFurigana} />
       )}
 
       <div className="reading-section-gap">

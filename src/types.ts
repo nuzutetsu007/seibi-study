@@ -71,6 +71,25 @@ export interface RecallCheck {
   vocab?: VocabItem[];
 }
 
+/** 交互式图示的类型：Canvas 动画 / 状态机推演 / 游戏化练习 */
+export type InteractiveKind = 'canvas' | 'state' | 'game';
+
+/**
+ * 阅读单元的交互式图示配置。
+ * key 对应 src/components/interactives/ 的 INTERACTIVE 注册表；
+ * 具体组件放在 src/components/interactives/maps/<chapter>.tsx，`export default` 一个
+ * `Record<string, ComponentType<InteractiveProps>>`。
+ */
+export interface InteractiveSpec {
+  kind: InteractiveKind;
+  /** 注册表 key，如 'engine-four-stroke' */
+  key: string;
+  captionJa?: string;
+  captionZh?: string;
+  /** 可选：交互后弹哪道已有 check 做校验（不填则用该单元 checks[0]） */
+  checkId?: string;
+}
+
 export interface ReadingUnit {
   /** 如 'engine-01'，章节内唯一 */
   id: string;
@@ -83,6 +102,8 @@ export interface ReadingUnit {
   diagram?: string;
   diagramCaptionJa?: string;
   diagramCaptionZh?: string;
+  /** 可选交互式图示（Canvas/状态机）；由 key 关联注册表，不填则只显示静态图示 */
+  interactive?: InteractiveSpec;
   /** 日文正文：段落之间用空行（\n\n）分隔；支持 `漢字《かんじ》` 标记 */
   bodyJa: string;
   /** 中文译文：段落之间用空行分隔，与日文段落一一对应 */
