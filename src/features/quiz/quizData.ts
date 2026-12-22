@@ -148,6 +148,9 @@ export async function buildSessionQueue(config: SessionConfig): Promise<QuizItem
     const items: QuizItem[] = [];
     const seen = new Set<string>();
     for (const card of cards) {
+      // 复习队列只收题目 (q:) 与阅读自测 (c:)，单词闪卡 (v:) 不进入刷题
+      if (card.kind === 'vocab' || card.id.startsWith('v:')) continue;
+      if (card.kind !== 'question' && card.kind !== 'check') continue;
       if (seen.has(card.id)) continue;
       const item = resolveCardToItem(card);
       if (!item) continue;

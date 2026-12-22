@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import ReadingPage from './features/reading/ReadingPage';
 import QuizPage from './features/quiz/QuizPage';
+import FlashcardsPage from './features/flashcards/FlashcardsPage';
 import { SettingsSheet } from './components/SettingsSheet';
 import { initStorage, type StorageInfo } from './lib/db';
 import { SettingsProvider } from './lib/settings';
 
-type Tab = 'reading' | 'quiz';
+type Tab = 'reading' | 'quiz' | 'flashcards';
 
 function BookIcon() {
   return (
@@ -25,6 +26,17 @@ function QuizIcon() {
       <path d="M8 12.5h5" />
       <path d="M8 16.5h3" />
       <circle cx="16.5" cy="16.5" r="1.6" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+function FlashcardsIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="5" y="7" width="14" height="12" rx="2.5" transform="rotate(-5 12 13)" />
+      <path d="M8 4.5h8.5a2 2 0 0 1 2 1.8" opacity="0.65" />
+      <path d="M9 11h6" />
+      <path d="M9 14.5h4" />
     </svg>
   );
 }
@@ -90,6 +102,9 @@ function AppInner() {
         <section className="page" hidden={tab !== 'quiz'} aria-label="刷题">
           <QuizPage />
         </section>
+        <section className="page" hidden={tab !== 'flashcards'} aria-label="单词">
+          <FlashcardsPage />
+        </section>
       </main>
 
       <nav className="tabbar" aria-label="主导航">
@@ -113,6 +128,16 @@ function AppInner() {
           >
             <QuizIcon />
             <span>刷题</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'flashcards'}
+            className="tab-btn"
+            onClick={() => setTab('flashcards')}
+          >
+            <FlashcardsIcon />
+            <span>单词</span>
           </button>
         </div>
       </nav>
