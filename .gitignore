@@ -1,9 +1,5 @@
-node_modules
-dist
-dist-single
-*.local
+node_modules/
+dist/
+.vite/
+*.log
 .DS_Store
-dev-dist
-
-release
-.sources

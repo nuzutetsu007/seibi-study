@@ -1,74 +1,174 @@
-# 整備スタディ — 特定技能1号 自動車整備 学科
+# 整備スタディ 3D
 
-iPhone 优先的暗色学习 PWA：**阅读**（图文单元 + 预判 / 自测 / 费曼复述）与**刷题**（官方例題 + JICA 过去问，题目只显示日文原文，答后双语解析 + 生词卡 + 错题本 + SM-2 复习队列）。
+特定技能1号 自動車整備 学科試験向けの three.js 3D 学習アプリ（**完全本地运行**：无 CDN / 远程字体 / 外部模型贴图 / 运行时网络请求；无 PWA）。
 
-- **完全本地**：无账号、无后端、无统计、无运行时网络请求；学习数据只存在设备上。
-- **双产物**：单个 HTML 离线文件（下载到 iPhone / PC 直接打开）+ 标准 PWA（添加到主屏幕，离线可用）。
-- **技术栈**：Vite + React + TypeScript + vite-plugin-pwa + vite-plugin-singlefile，全部源码/配置均为 `.ts/.tsx`。
+第 1 章「エンジンの基礎・潤滑・冷却」的 3D 教学 + 全 8 章文本阅读 + 160 題刷题 / SRS 复习。
 
-## 开发
+## 命令
 
 ```bash
 pnpm install
-pnpm dev            # 本地开发
-pnpm typecheck      # TypeScript 检查
-pnpm build          # PWA 静态站 → dist/
-pnpm build:single   # 单文件 HTML → dist-single/index.html
-pnpm validate:content  # 校验题库 JSON 与阅读章节（id/字段/段落/题量）
-pnpm release        # 两套都构建，并把单文件复制为 release/seibi-study.html
+pnpm dev         # http://127.0.0.1:5180（固定端口）
+pnpm typecheck   # tsc --noEmit
+pnpm validate:content
+pnpm build       # tsc --noEmit && vite build
+pnpm preview     # http://127.0.0.1:5180，产物全部为本地文件
 ```
 
-要求 Node ≥ 22（本机 Node 26 原生执行 `.ts` 脚本）。
+Node ≥ 22（`node scripts/*.ts` 依赖原生 TS 类型擦除；本机开发用 Node 26）。
 
 ## 目录
 
 ```
-src/
-  App.tsx                 顶栏 + 设置面板入口 + 底部两个 Tab（阅读 / 刷题）
-  types.ts                共享数据契约（题目、阅读单元、词汇）
-  lib/
-    db.ts                 IndexedDB 数据层（降级 localStorage / 内存）+ 备份导入导出
-    srs.ts                SM-2 精简版间隔重复调度
-    settings.tsx          振假名 / 字号全局设置（React Context）
-  data/
-    officialQuestions.ts           题库汇总（glob 读取 questions/*.json）
-    questions/*.json               按来源拆分的题库（官方 1号○× / 2号4択 + 4 套 JICA 过去问 4択）
-    figures.ts / assets/figures/   官方例題配图
-    chapters/engine.ts             第 1 章：发动机基础 · 润滑 · 冷却 · 进排气
-    chapters/modules/ch02..ch08    第 2–8 章（燃料电子控制 · 传动 · 底盘 · 制动 · 电气 · 点检实操 · 材料法规）
-    chapters/index.ts              章节注册与展平工具
-  components/
-    RubyText.tsx          `漢字《かんじ》` → <ruby>，可关振假名
-    Diagram.tsx           图示注册表渲染
-    diagrams/             手写 SVG 图示组件（共 38 张，注册表 glob 汇总 maps/*.tsx）
-    SettingsSheet.tsx     设置 / 备份 / 存储自检
-  features/
-    reading/              阅读页（章节总览 + 单元阅读）
-    quiz/                 刷题页（练习 / 复习 / 错题本 / 生词本）
-  styles/                 设计 token 与通用样式（A「整備マニュアル」）
+package.json / tsconfig.json / vite.config.ts / index.html
 scripts/
-  llama.ts                构建期调用本机 llama-server 的日→中翻译工具
-  translate-questions.ts  官方例題中文初稿批量翻译（结果经人工/模型校对后入库）
-  validate-content.ts     内容校验（pnpm validate:content）
-  release.ts              汇总发布产物
+  content-manifest.json     内容基线清单（每个文件的相对路径 + sha256 + bytes）
+  validate-content.ts       基线 / 旧版对比 / 数量 / 场景注册表校验
+src/
+  main.tsx  App.tsx         外壳：顶栏（整備スタディ 3D）+ 底部导航（ガレージ / 読書 / 刷題）
+  styles/tokens.css         设计 token（深色车间配色，见下）
+  styles/base.css           reset + 排版 + 通用组件（card / btn / chip / badge / switch / segmented / sheet / toast / input）
+  styles/app.css            外壳 + ThreeViewport 浮层样式
+  components/RubyText.tsx   振假名渲染（`漢字《かんじ》` → `<ruby>`）
+  components/SettingsSheet.tsx  设置：振假名 / 字号 / 存储状态 / 备份导出导入（无闪卡、无生词本设置）
+  lib/db.ts  srs.ts  settings.tsx  IndexedDB 存储（store 名沿用 seibi-study）、SM-2、备份格式与旧版兼容
+  types.ts                  共享数据类型
+  data/                     内容（逐字节复制自旧版 web/src/data）
+  assets/figures/           题目配图（逐字节复制自旧版）
+  three/
+    core/types.ts           ★ 场景契约（SceneDefinition / SceneParamDef / SceneHotspot / SceneStep / CameraPreset / SceneInstance）
+    core/engine.ts          ★ 渲染引擎（renderer / camera / 灯光 / OrbitControls / 拾取 / 高亮 / 帧循环 / 暂停 / 标签投影 / dispose）
+    core/materials.ts       统一材质调色板（createMaterials / PALETTE / HIGHLIGHT_COLORS / createGlowMaterial / disposeMaterials / forEachMaterial）
+    core/parts.ts           共享几何 helper（box / cylinder / sphere / torus / curve / tube / spring / gear / particle / setPartId / findPart / disposeObject …）
+    core/kinematics.ts      纯函数运动学（pistonOffset / strokeOf / valveStateOf / thermostatOpening …）
+    core/labelLayout.ts     热点标签统一屏幕空间避让（纯函数；ThreeViewport 自动调用）
+    ThreeViewport.tsx       ★ React 容器（唯一 3D 入口；自动量 DOM 标签并避让）
+    scenes/registry.ts      ★ 场景注册表（内置 6 个 + import.meta.glob 自动注册 scenes/units/*.ts）
+    scenes/units/<unitId>.ts 第 2–8 章单元场景（自动注册，一个单元一个文件）
+    kit/                    共享 3D kit（flow / gauge / plate / explode / prefabs / index + SCENE_TEMPLATE + KIT.md）
+    scenes/garage.ts        'garage'
+    scenes/engine/fourStroke.ts    'engine-01'
+    scenes/engine/structure.ts     'engine-02'
+    scenes/engine/lubrication.ts   'engine-03'
+    scenes/engine/cooling.ts       'engine-04'
+    scenes/engine/intakeExhaust.ts 'engine-05'
+  features/
+    garage/GaragePage.tsx   `export default function GaragePage()`
+    reading/ReadingPage.tsx `export default function ReadingPage()`
+    quiz/QuizPage.tsx       `export default function QuizPage()`
 ```
 
-## 数据与存储
+### ★ 稳定文件（后续不要修改）
 
-- **存储优先级**：IndexedDB → localStorage → 内存。启动时申请 `navigator.storage.persist()`；设置面板里可做「存储自检」。
-- **iOS 注意**：Safari 可能清理长期未访问站点的数据；从「文件」打开的本地 HTML 可能落在 Quick Look 临时沙箱中，进度不保证持久。重要进度请用设置面板的**导出备份 / 复制 JSON**，换设备或清数据后用**导入文件 / 粘贴导入**恢复。
-- **备份格式**：`{ version: 1, exportedAt, settings, srs, attempts, units, vocab, notes }`。
-- **SRS**：题目卡 id 为 `q:<questionId>`，阅读自测卡 id 为 `c:<checkId>`；评价 0 忘记 / 1 模糊 / 2 记得 / 3 秒答。练习答错自动进复习队列；复习模式答后由四档按钮决定下次间隔。
+`src/main.tsx`、`src/App.tsx`、`src/styles/**`、`src/components/**`、`src/lib/**`、`src/types.ts`、`src/data/**`、`src/assets/figures/**`、`src/three/core/**`、`src/three/ThreeViewport.tsx`、`src/three/scenes/registry.ts`、`scripts/**`。
 
-## 内容
+可替换区（各 agent 各改各的）：
+- `src/features/garage/**` → 默认导出 `GaragePage`
+- `src/features/reading/**` → 默认导出 `ReadingPage`
+- `src/features/quiz/**` → 默认导出 `QuizPage`
+- `src/three/scenes/engine/*.ts` + `src/three/scenes/garage.ts` → 导出指定 `xxxScene: SceneDefinition`（参考文件里的占位实现，可整体重写）
 
-- 题库来源（160 题）：JASPA 特定技能 自動車整備 官方例題（`A_官方/` 1号 ○× 30 题 + 2号 4択 40 题）；JICA 3級过去问 令和3年 第1/2回 × ガソリン/ジーゼル（90 题，原卷 4択；依赖插图而资料无图的题已跳过并保留原题号）。
-- 题目呈现：题干与选项只显示日文原文（保持原卷题型与表述，片假名保留括号英文），**不显示中文翻译**；作答后才显示中文解析、日文解析与生词卡。
-- 解析翻译：构建期使用本机 `llama-server`（`http://127.0.0.1:8080/v1/chat/completions`，`Hy-MT3-1.8B-Q4_K_M.gguf`）生成中文初稿，再校对术语后写入静态 JSON；App 运行时零网络请求。
-- 阅读章节：8 章 / 38 个单元 / 76 道读后 ○× 自测 / 38 张手写 SVG 图，覆盖 发动机、燃料电子控制与排气、传动、底盘、制动、电气、点检与工具量具、材料燃料法规安全卫生。
-- 内容制作指南：`docs/CONTENT_GUIDE.md`。
+各 feature 可自带 CSS：在自己目录新建 `*.css` 并在组件里 `import './xxx.css'`；覆盖 ThreeViewport 尺寸用外层 className（如 `.my-pane .tv-stage { height: 100%; }`）。
 
-## 部署
+## 导航联动（车库 → 阅读）
 
-- **PWA**：`pnpm build` 后用 GitHub Pages / Cloudflare Pages 托管 `dist/`（仓库内 `.github/workflows/deploy.yml` 已配置 GitHub Pages 自动部署）。
-- **单文件**：`pnpm build:single` 后把 `dist-single/index.html`（或 `release/seibi-study.html`）传到 iPhone「文件」即可离线打开；PWA 版在 iOS Safari 打开站点后「分享 → 添加到主屏幕」体验最佳。
+- `App.tsx` 持有 `readingNav`（`{ nonce, kind: 'chapter' | 'unit', chapterId?, unitId? }`）：在车库点击章节卡/单元后切到「読書」标签并下发请求；`ReadingPage` 在 effect 中按 nonce 应用（重复点击同一目标也会重新打开），应用后回调清空请求，切回阅读标签不会丢进度。
+- `GaragePage` 的 `onOpenChapter` / `onOpenUnit` props 可省略：未传入时仍可渲染为纯展示（不做假跳转）。
+- 车库「继续上次阅读」来自 `getLastReadingUnit()`（兼容旧版保存的 lastReading；单元已不存在时自动忽略）。
+
+## 内容不变校验
+
+`src/data/**`、`src/types.ts`、`src/assets/figures/**` 是旧版 `web/src/data`、`web/src/types.ts`、`web/src/assets/figures` 的**逐字节复制**，禁止改动。
+
+`pnpm validate:content` 会：
+
+1. 校验上述 30 个文件与 `scripts/content-manifest.json` 的 sha256 / 大小一致，且没有清单外的新增文件；
+2. 若旧版 web 目录存在（`../web`、`/home/hashira/code/seibi/web`，或 `SEIBI_OLD_WEB` 环境变量），逐文件比对，任何差异 / 缺失 / 多出即失败；
+3. 数量断言：8 章 / 38 单元 / 76 道阅读自测 / 160 题（官方 ○× 30 + 4択 40、JICA 90），并做结构检查；
+4. 校验 `src/three/scenes/registry.ts` 注册了 `engine-01`…`engine-05` 与 `garage`。
+
+失败时退出码 1。**不要**为了通过校验去改 `scripts/content-manifest.json` 或内容文件。
+
+## 3D 契约（后续场景 / 页面 agent）
+
+### 页面里用 ThreeViewport
+
+```tsx
+import { ThreeViewport } from '../../three/ThreeViewport';
+import { getSceneDefinition } from '../../three/scenes/registry';
+
+<ThreeViewport
+  definition={getSceneDefinition('engine-01')!}
+  className="my-pane"
+  onSelectHotspot={(id) => {/* id 为 hotspot.id，点空白为 null */}}
+/>
+```
+
+- props：`{ definition: SceneDefinition; className?: string; onSelectHotspot?: (id: string | null) => void }`
+- 自带：顶部标题（日/中）、重置视角 / 标签 / 自动旋转、按 `definition.params` 自动生成的控件、`definition.steps` 引导步骤与说明、投影到屏幕的热点标签、选中零件说明卡、WebGL 不可用时的降级提示（含可点击零件列表）。
+- 参数状态在 ThreeViewport 内部管理并通过 `setParams` 推给引擎；不要在外部每帧 setState。
+- 视口不可见 / 页面隐藏 / `prefers-reduced-motion` 时自动暂停或按需渲染；卸载自动 dispose。
+
+### 场景文件怎么写
+
+```ts
+export const xxxScene: SceneDefinition = {
+  id: 'engine-0X',                // 必须与注册表 key 一致
+  titleJa, titleZh,
+  camera: { position, target, fov? },
+  presets: [ { id, label, position, target }, … ],   // 至少 2 个
+  params:  [ { key, kind: 'slider'|'toggle'|'select', label, defaultValue, min?, max?, step?, unit?, options?, description? }, … ],
+  hotspots:[ { id, labelJa, labelZh?, labelEn?, description?, position, followPart? }, … ],
+  steps:   [ { id, label, captionZh, captionJa?, presetId?, params?, highlight? }, … ],
+  build(ctx) { /* 返回 { root, update(dt, elapsed, params), dispose() } */ },
+};
+```
+
+约定（`pnpm validate:content` 与场景契约检查都会验证）：
+
+- `step.presetId` 必须存在于 `presets`；`step.highlight` 与 `hotspots[].id` 必须是 hotspot id；`step.params` 的 key 必须在 `params` 里。
+- 需要被点击 / 高亮的零件：用 `setPartId(obj, 'some-id')` 打 `userData.partId`（探针会沿祖先链查找）。
+- `hotspot.followPart: true` 时，root 内必须存在 `userData.partId === hotspot.id` 的对象（否则用 `position` 锚点）。
+- `build()` 里 `const mats = createMaterials()`（**每个场景自己创建一套**，不要用模块级单例）；`dispose()` 里 `disposeObject(root)` + `disposeMaterials(mats)`。
+- `update(dt, elapsed, params)` 只读 `params`（对象由引擎持有，不要修改它）；所有动画由 `params` / `elapsed` 驱动，不要自己起 `requestAnimationFrame` / `setInterval`。
+- 引擎首次高亮某网格时会**克隆**它的材质（避免污染共享材质）。需要随参数动态改材质颜色的网格，请用 `forEachMaterial(mesh, (mat) => …)` 改 `mesh` 当前生效的材质，而不是只改创建时保存的引用。
+- 剖面/透明外壳：用 `mats.glass` / `mats.cutaway`（`transparent + depthWrite:false`），或对网格直接设 `clippingPlanes`；不要做 CSG。
+- 分解：记录原始位置 + 方向向量，按参数做缓动插值（占位 `structure.ts` 有示例）。
+- 流体/粒子：`createCurve` + `createTubeMesh` / `createParticlePoints`（占位 `lubrication.ts` / `intakeExhaust.ts` 有示例）。
+- 运动学勿自己推导：用 `src/three/core/kinematics.ts` 的 `pistonOffset` / `strokeOf` / `valveStateOf` / `thermostatOpening` 等。
+
+### 新增场景
+
+1. 第 2–8 章单元：在 `src/three/scenes/units/<unitId>.ts` 新建文件，`export default <SceneDefinition>`，
+   且 `id === <unitId>`；`registry.ts` 用 `import.meta.glob('./units/*.ts', { eager: true })` 自动收集并合并
+   （**不用改 registry.ts**；重复 id / 缺 default / id 不匹配时 console.error 并跳过）。
+   模板见 `src/three/kit/SCENE_TEMPLATE.ts`，API 见 `src/three/kit/KIT.md`。
+2. 内置场景（engine-01…05 / garage）仍在 `src/three/scenes/engine/` 与 `registry.ts` 的 `SCENE_REGISTRY` 里。
+3. 标签避让已由 `ThreeViewport` 统一处理（量 DOM 标签宽高 + 贪心避让 + 避开标题/工具条/说明卡），
+   新场景只给 `hotspots[].position` / `followPart`，无需自己写 declutter。
+4. `pnpm typecheck && pnpm validate:content && pnpm build`。
+
+### 引擎 API（`src/three/core/engine.ts`）
+
+`SceneEngine`：`setParams(patch)`、`setParam(key, value)`、`getParams()`、`setHighlight(ids)`、`setSelected(id)`、`getSelected()`、`setHoveredPart(id)`、`setLabelsVisible(bool)`、`setAutoRotate(bool)`、`setPreset(id, immediate?)`、`resetCamera(immediate?)`、`refreshParts()`、`listPartIds()`、`resize()`、`dispose()`。
+另有纯函数 `defaultParamsOf(definition)`、`isWebGLAvailable()`。
+引擎构造参数：`{ canvas, container, definition, params?, onSelect?, onHover?, onProjections?, onError? }`。
+
+## CSS 变量（`src/styles/tokens.css`，全部可复用）
+
+- 背景：`--bg` `--bg-elev` `--surface` `--surface-2` `--surface-3` `--canvas-bg`
+- 3D / HUD 面板：`--panel` `--panel-solid` `--panel-border` `--hud-bg` `--hud-border`
+- 金属/车间色：`--steel` `--steel-2` `--steel-dark` `--aluminum` `--rubber`
+- 描边：`--border` `--border-soft` `--border-strong`
+- 文字：`--text` `--text-2` `--text-3`；工具类 `.mono` `.muted` `.faint` `.amber` `.cyan` `.green` `.red`
+- 强调：`--amber` `--amber-strong` `--amber-ink` `--amber-soft` `--amber-line`
+- 数据/术语：`--cyan` `--cyan-strong` `--cyan-soft` `--cyan-line`
+- 语义：`--green` `--green-soft` `--red` `--red-soft` `--hot` `--hot-soft`
+- 流体（对应 `materials.ts` 的 `PALETTE`）：`--fluid-oil` `--fluid-coolant` `--fluid-fuel` `--fluid-exhaust` `--fluid-intake`
+- 字体：`--font-sans`（仅系统字体） `--font-mono`
+- 字号（rem 基准随字号设置缩放）：`--fs-xs` `--fs-sm` `--fs-base` `--fs-body` `--fs-md` `--fs-lg` `--fs-xl` `--fs-2xl`
+- 形状/间距：`--radius-card` `--radius-btn` `--radius-pill` `--radius-sm` `--space-1`…`--space-6` `--maxw` `--maxw-narrow` `--topbar-h` `--tabbar-h` `--safe-*`
+- 阴影/层级：`--shadow-1` `--shadow-2` `--z-canvas` `--z-hud` `--z-header` `--z-tabbar` `--z-sheet` `--z-toast`
+- 动效：`--ease` `--dur` `--dur-slow`
+
+通用类（`base.css`）：`.card` `.card-2` `.section-title` `.btn` `.btn-primary` `.btn-ghost` `.btn-danger` `.btn-sm` `.btn-block` `.icon-btn` `.chip` `.chip-amber/cyan/green/red` `.badge` `.badge-*` `.divider` `.bar` `.input` `.textarea` `.switch` `.segmented` `.sheet-backdrop` `.sheet` `.toast` `.setting-row` `.setting-label` `.setting-desc` `.sr-only`。

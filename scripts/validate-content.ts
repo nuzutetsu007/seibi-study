@@ -1,9 +1,19 @@
 /**
- * 内容数据校验（题库 JSON + 阅读章节）。
+ * 内容基线与场景注册校验。
  * 用法：pnpm validate:content
+ *
+ * 校验项：
+ *  1. src/data、src/types.ts、src/assets/figures 与 scripts/content-manifest.json 的 sha256 完全一致，
+ *     不多也不少文件。
+ *  2. 若旧版 web 项目存在（../web 或 /home/hashira/code/seibi/web，可用 SEIBI_OLD_WEB 覆盖），
+ *     逐文件对比旧版 src/data、src/types.ts、src/assets/figures：任何差异 / 缺失 / 多出即失败。
+ *  3. 数量：8 章、38 单元、76 道阅读自测、160 道题（官方 ○× 30 + 4択 40、JICA 90）。
+ *  4. src/three/scenes/registry.ts 注册了 engine-01…engine-05 与 garage。
+ *  5. src/three/scenes/units/<unitId>.ts 自动注册的单元场景（可为空目录）：检查 export default 与 id 匹配。
  */
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { createHash } from 'node:crypto';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { QuizQuestion, ReadingChapter } from '../src/types.ts';
 
@@ -11,20 +21,178 @@ const root = resolve(import.meta.dirname, '..');
 const issues: string[] = [];
 const warn = (msg: string) => issues.push(msg);
 
+const EXPECTED = {
+  chapters: 8,
+  units: 38,
+  checks: 76,
+  questions: 160,
+  official: 30,
+  officialChoice: 40,
+  jica: 90,
+};
+
 function isNonEmptyString(v: unknown): v is string {
   return typeof v === 'string' && v.trim().length > 0;
 }
 
-/* ---------------- 题库 ---------------- */
+function toPosix(p: string): string {
+  return p.split(sep).join('/');
+}
+
+function walkFiles(dir: string): string[] {
+  if (!existsSync(dir)) return [];
+  const out: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) out.push(...walkFiles(full));
+    else if (entry.isFile()) out.push(full);
+  }
+  return out;
+}
+
+function sha256(file: string): string {
+  return createHash('sha256').update(readFileSync(file)).digest('hex');
+}
+
+/* ------------------------------------------------------------------ */
+/* 1. manifest 哈希校验                                                */
+/* ------------------------------------------------------------------ */
+
+interface ManifestEntry {
+  path: string;
+  sha256: string;
+  bytes: number;
+}
+interface Manifest {
+  files: ManifestEntry[];
+}
+
+const manifestPath = resolve(root, 'scripts/content-manifest.json');
+const manifest: Manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+const manifestPaths = new Set(manifest.files.map((entry) => entry.path));
+
+let hashOk = 0;
+for (const entry of manifest.files) {
+  const full = resolve(root, entry.path);
+  if (!existsSync(full)) {
+    warn(`[manifest] 缺少文件: ${entry.path}`);
+    continue;
+  }
+  const stat = statSync(full);
+  if (stat.size !== entry.bytes) {
+    warn(`[manifest] 大小不一致: ${entry.path}（期望 ${entry.bytes}，实际 ${stat.size}）`);
+  }
+  const actual = sha256(full);
+  if (actual !== entry.sha256) {
+    warn(`[manifest] sha256 不一致: ${entry.path}`);
+  } else if (stat.size === entry.bytes) {
+    hashOk++;
+  }
+}
+
+/** 当前实际存在的基线文件（src/data/** + src/types.ts + src/assets/figures/**） */
+const actualBaseline = [
+  ...walkFiles(resolve(root, 'src/data')),
+  resolve(root, 'src/types.ts'),
+  ...walkFiles(resolve(root, 'src/assets/figures')),
+]
+  .filter((f) => existsSync(f))
+  .map((f) => toPosix(relative(root, f)));
+
+for (const rel of actualBaseline) {
+  if (!manifestPaths.has(rel)) {
+    warn(`[manifest] 清单外的额外文件: ${rel}（内容基线不允许新增文件）`);
+  }
+}
+
+console.log(
+  `清单校验: ${hashOk}/${manifest.files.length} 个文件哈希一致${issues.length ? ` · ⚠ ${issues.length} 处问题` : ' ✓'}`,
+);
+
+/* ------------------------------------------------------------------ */
+/* 2. 与旧版逐文件对比                                                 */
+/* ------------------------------------------------------------------ */
+
+const oldCandidates = [
+  process.env.SEIBI_OLD_WEB,
+  resolve(root, '../web'),
+  '/home/hashira/code/seibi/web',
+].filter((p): p is string => Boolean(p));
+const oldWeb = oldCandidates.find(
+  (dir) => existsSync(join(dir, 'src/data')) && existsSync(join(dir, 'src/types.ts')),
+);
+
+if (!oldWeb) {
+  console.log('旧版对比: 未找到旧版 web 目录（跳过逐文件对比）');
+} else {
+  const pairs: { label: string; oldDir: string | null; newDir: string | null; file?: string }[] = [
+    {
+      label: 'src/data',
+      oldDir: join(oldWeb, 'src/data'),
+      newDir: resolve(root, 'src/data'),
+    },
+    {
+      label: 'src/assets/figures',
+      oldDir: join(oldWeb, 'src/assets/figures'),
+      newDir: resolve(root, 'src/assets/figures'),
+    },
+    { label: 'src/types.ts', oldDir: null, newDir: null, file: 'src/types.ts' },
+  ];
+
+  let compared = 0;
+  for (const pair of pairs) {
+    if (pair.file) {
+      const oldFile = join(oldWeb, pair.file);
+      const newFile = resolve(root, pair.file);
+      compared++;
+      if (!existsSync(oldFile)) {
+        warn(`[old-diff] 旧版缺少 ${pair.file}`);
+      } else if (!existsSync(newFile)) {
+        warn(`[old-diff] 新版缺少 ${pair.file}`);
+      } else if (sha256(oldFile) !== sha256(newFile)) {
+        warn(`[old-diff] ${pair.file} 与旧版不一致`);
+      }
+      continue;
+    }
+    const oldFiles = walkFiles(pair.oldDir as string)
+      .map((f) => toPosix(relative(pair.oldDir as string, f)))
+      .sort();
+    const newFiles = walkFiles(pair.newDir as string)
+      .map((f) => toPosix(relative(pair.newDir as string, f)))
+      .sort();
+    const oldSet = new Set(oldFiles);
+    const newSet = new Set(newFiles);
+    for (const rel of oldFiles) {
+      compared++;
+      if (!newSet.has(rel)) {
+        warn(`[old-diff] 新版缺少 ${pair.label}/${rel}`);
+      } else if (sha256(join(pair.oldDir as string, rel)) !== sha256(join(pair.newDir as string, rel))) {
+        warn(`[old-diff] ${pair.label}/${rel} 与旧版不一致`);
+      }
+    }
+    for (const rel of newFiles) {
+      if (!oldSet.has(rel)) warn(`[old-diff] 新版多出 ${pair.label}/${rel}（旧版没有）`);
+    }
+  }
+  const before = issues.filter((i) => i.startsWith('[old-diff]')).length;
+  console.log(
+    `旧版对比: ${oldWeb} · 比对 ${compared} 个文件${before ? ` · ⚠ ${before} 处差异` : ' · 逐字节一致 ✓'}`,
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* 3. 题库数量与结构                                                   */
+/* ------------------------------------------------------------------ */
 
 const qDir = resolve(root, 'src/data/questions');
 const qFiles = existsSync(qDir)
   ? readdirSync(qDir).filter((f) => f.endsWith('.json')).sort()
   : [];
 const allQuestions: QuizQuestion[] = [];
-const seenIds = new Map<string, string>();
+const seenQuestionIds = new Map<string, string>();
 const bySource: Record<string, number> = {};
 const byKind: Record<string, number> = {};
+const byFile: Record<string, number> = {};
 
 for (const file of qFiles) {
   let data: unknown;
@@ -39,79 +207,27 @@ for (const file of qFiles) {
     continue;
   }
   const arr = data as QuizQuestion[];
-  let fileIssues = 0;
+  byFile[file] = arr.length;
   arr.forEach((q, idx) => {
     const tag = `[questions/${file} #${idx}]`;
-    const req = ['id', 'kind', 'source', 'topicJa', 'topicZh', 'stemJa', 'explanationJa', 'explanationZh'] as const;
-    for (const key of req) {
-      if (!isNonEmptyString(q[key as keyof QuizQuestion])) {
-        warn(`${tag} 缺少字段 ${key}`);
-        fileIssues++;
-      }
+    for (const key of ['id', 'kind', 'source', 'topicJa', 'topicZh', 'stemJa', 'explanationJa', 'explanationZh'] as const) {
+      if (!isNonEmptyString(q[key as keyof QuizQuestion])) warn(`${tag} 缺少字段 ${key}`);
     }
     if (!q.id) return;
-    if (seenIds.has(q.id)) {
-      warn(`${tag} id 重复: ${q.id}（已在 ${seenIds.get(q.id)}）`);
-      fileIssues++;
-    }
-    seenIds.set(q.id, file);
-    if (q.kind !== 'ox' && q.kind !== 'choice') {
-      warn(`${tag} ${q.id} kind 非法: ${String(q.kind)}`);
-      fileIssues++;
-    }
+    if (seenQuestionIds.has(q.id)) warn(`${tag} id 重复: ${q.id}`);
+    seenQuestionIds.set(q.id, file);
+    if (q.kind !== 'ox' && q.kind !== 'choice') warn(`${tag} ${q.id} kind 非法: ${String(q.kind)}`);
     if (q.source !== 'tokutei-1' && q.source !== 'tokutei-2' && q.source !== 'jica-3kyu') {
       warn(`${tag} ${q.id} source 非法: ${String(q.source)}`);
-      fileIssues++;
-    }
-    if (typeof q.answer !== 'number' || !Number.isInteger(q.answer)) {
-      warn(`${tag} ${q.id} answer 不是整数`);
-      fileIssues++;
-    } else if (q.kind === 'ox' && q.answer !== 0 && q.answer !== 1) {
-      warn(`${tag} ${q.id} ox answer 必须是 0/1`);
-      fileIssues++;
     }
     if (q.kind === 'choice') {
-      if (!Array.isArray(q.choices) || q.choices.length !== 4) {
-        warn(`${tag} ${q.id} choice 必须有 4 个选项`);
-        fileIssues++;
-      } else {
-        q.choices.forEach((c, ci) => {
-          if (!isNonEmptyString(c.ja)) {
-            warn(`${tag} ${q.id} choices[${ci}].ja 为空`);
-            fileIssues++;
-          }
-        });
-        if (q.answer < 0 || q.answer > 3) {
-          warn(`${tag} ${q.id} choice answer 超出 0-3`);
-          fileIssues++;
-        }
-      }
+      if (!Array.isArray(q.choices) || q.choices.length !== 4) warn(`${tag} ${q.id} 必须有 4 个选项`);
+      else if (q.answer < 0 || q.answer > 3) warn(`${tag} ${q.id} answer 超出 0-3`);
+    } else if (q.answer !== 0 && q.answer !== 1) {
+      warn(`${tag} ${q.id} ox answer 必须是 0/1`);
     }
-    if (q.source === 'jica-3kyu') {
-      if ('stemZh' in q && q.stemZh) {
-        warn(`${tag} ${q.id} 过去问题目不应带 stemZh（题目不翻译）`);
-        fileIssues++;
-      }
-      if (Array.isArray(q.choices) && q.choices.some((c) => 'zh' in c && c.zh)) {
-        warn(`${tag} ${q.id} 过去问选项不应带 zh（题目不翻译）`);
-        fileIssues++;
-      }
-    }
-    if (!Array.isArray(q.vocab) || q.vocab.length < 1) {
-      warn(`${tag} ${q.id} vocab 至少 1 个`);
-      fileIssues++;
-    } else {
-      q.vocab.forEach((v, vi) => {
-        if (!isNonEmptyString(v.term) || !isNonEmptyString(v.zh)) {
-          warn(`${tag} ${q.id} vocab[${vi}] 缺少 term/zh`);
-          fileIssues++;
-        }
-      });
-    }
+    if (!Array.isArray(q.vocab) || q.vocab.length < 1) warn(`${tag} ${q.id} vocab 至少 1 个`);
   });
-  console.log(
-    `题库 ${file.padEnd(24)} ${String(arr.length).padStart(3)} 题${fileIssues ? `  ⚠ ${fileIssues} 处问题` : '  ✓'}`,
-  );
   allQuestions.push(...arr);
   for (const q of arr) {
     bySource[q.source] = (bySource[q.source] ?? 0) + 1;
@@ -119,51 +235,32 @@ for (const file of qFiles) {
   }
 }
 
+const jicaCount = allQuestions.filter((q) => q.source === 'jica-3kyu').length;
+const officialCount =
+  (byFile['official-1.json'] ?? 0) + (byFile['official-2.json'] ?? 0);
+
 console.log(
-  `题库合计: ${allQuestions.length} 题 | 来源 ${JSON.stringify(bySource)} | 题型 ${JSON.stringify(byKind)}`,
+  `题库: ${allQuestions.length} 题 | 官方 ${officialCount}（1号○× ${byFile['official-1.json'] ?? 0} + 2号4択 ${byFile['official-2.json'] ?? 0}）| JICA ${jicaCount}`,
 );
 
-/* ---------------- 交互式图示注册表 ---------------- */
+if (allQuestions.length !== EXPECTED.questions) {
+  warn(`[counts] 题目总数应为 ${EXPECTED.questions}，实际 ${allQuestions.length}`);
+}
+if ((byFile['official-1.json'] ?? 0) !== EXPECTED.official) {
+  warn(`[counts] official-1.json 应为 ${EXPECTED.official} 题，实际 ${byFile['official-1.json'] ?? 0}`);
+}
+if ((byFile['official-2.json'] ?? 0) !== EXPECTED.officialChoice) {
+  warn(
+    `[counts] official-2.json 应为 ${EXPECTED.officialChoice} 题，实际 ${byFile['official-2.json'] ?? 0}`,
+  );
+}
+if (jicaCount !== EXPECTED.jica) {
+  warn(`[counts] JICA 过去问应为 ${EXPECTED.jica} 题，实际 ${jicaCount}`);
+}
 
-const interactiveDir = resolve(root, 'src/components/interactives');
-const interactiveKeysFile = resolve(interactiveDir, 'keys.ts');
-const interactiveKeysFromKeysTs = new Set<string>();
-const interactiveKeysFromMaps = new Set<string>();
-const INTERACTIVE_KINDS = new Set(['canvas', 'state', 'game']);
-
-if (existsSync(interactiveKeysFile)) {
-  const src = readFileSync(interactiveKeysFile, 'utf8');
-  const m = src.match(/INTERACTIVE_KEYS\s*=\s*\[([\s\S]*?)\]/);
-  if (m) {
-    for (const s of m[1].matchAll(/['"]([^'"]+)['"]/g)) interactiveKeysFromKeysTs.add(s[1]);
-  }
-}
-const mapsDir = resolve(interactiveDir, 'maps');
-if (existsSync(mapsDir)) {
-  for (const f of readdirSync(mapsDir).filter((n) => n.endsWith('.tsx'))) {
-    const src = readFileSync(resolve(mapsDir, f), 'utf8');
-    // 抓取 `export default { 'key': Component, ... }` 里的对象字面量键（容许 satisfies / ; 结尾）
-    const def = src.match(/export\s+default\s+\{([\s\S]*?)\}\s*(?:satisfies[\s\S]*?|;|$)/m);
-    if (!def) continue;
-    for (const s of def[1].matchAll(/['"]([^'"]+)['"]\s*:/g)) interactiveKeysFromMaps.add(s[1]);
-  }
-}
-for (const k of interactiveKeysFromMaps) {
-  if (!interactiveKeysFromKeysTs.has(k)) {
-    warn(`[interactives] maps/*.tsx 注册了未在 keys.ts 声明的 key: ${k}`);
-  }
-}
-for (const k of interactiveKeysFromKeysTs) {
-  if (!interactiveKeysFromMaps.has(k)) {
-    warn(`[interactives] keys.ts 声明了但 maps/*.tsx 未注册的 key: ${k}`);
-  }
-}
-const interactiveKeys = new Set<string>([...interactiveKeysFromKeysTs, ...interactiveKeysFromMaps]);
-console.log(
-  `交互注册表: keys.ts ${interactiveKeysFromKeysTs.size} 个 | maps ${interactiveKeysFromMaps.size} 个 | 合计 ${interactiveKeys.size} 个`,
-);
-
-/* ---------------- 章节 ---------------- */
+/* ------------------------------------------------------------------ */
+/* 4. 章节 / 单元 / 自测                                               */
+/* ------------------------------------------------------------------ */
 
 const chapterDir = resolve(root, 'src/data/chapters');
 const chapterFiles: string[] = [];
@@ -202,25 +299,16 @@ for (const file of chapterFiles) {
     chapters.push(chapter);
     continue;
   }
-  const unitIds = new Set<string>();
-  const checkIds = new Set<string>();
   for (const unit of chapter.units) {
     const tag = `[chapters/${name} ${unit.id}]`;
-    if (unitIds.has(unit.id)) warn(`${tag} unit id 重复`);
-    unitIds.add(unit.id);
     for (const key of ['id', 'titleJa', 'titleZh', 'bodyJa', 'bodyZh'] as const) {
       if (!isNonEmptyString(unit[key])) warn(`${tag} 缺少 ${key}`);
-    }
-    if (!isNonEmptyString(unit.diagram)) warn(`${tag} 缺少 diagram key`);
-    if (!isNonEmptyString(unit.diagramCaptionJa) || !isNonEmptyString(unit.diagramCaptionZh)) {
-      warn(`${tag} 缺少 diagram 标题`);
     }
     const jaParas = (unit.bodyJa ?? '').split('\n\n').filter((p) => p.trim());
     const zhParas = (unit.bodyZh ?? '').split('\n\n').filter((p) => p.trim());
     if (jaParas.length !== zhParas.length) {
       warn(`${tag} bodyJa(${jaParas.length}段) 与 bodyZh(${zhParas.length}段) 段落数不一致`);
     }
-    if (jaParas.length < 3) warn(`${tag} bodyJa 少于 3 段`);
     if (!unit.pretest || !isNonEmptyString(unit.pretest.stemJa) || !isNonEmptyString(unit.pretest.stemZh)) {
       warn(`${tag} pretest 不完整`);
     }
@@ -229,12 +317,11 @@ for (const file of chapterFiles) {
     } else {
       for (const check of unit.checks) {
         if (!isNonEmptyString(check.id)) warn(`${tag} check 缺少 id`);
-        if (checkIds.has(check.id)) warn(`${tag} check id 重复: ${check.id}`);
-        checkIds.add(check.id);
-        if (check.kind === 'ox' && check.answer !== 0 && check.answer !== 1) {
-          warn(`${tag} ${check.id} ox answer 必须 0/1`);
-        }
-        if (!isNonEmptyString(check.stemJa) || !isNonEmptyString(check.stemZh) || !isNonEmptyString(check.explanationZh)) {
+        if (
+          !isNonEmptyString(check.stemJa) ||
+          !isNonEmptyString(check.stemZh) ||
+          !isNonEmptyString(check.explanationZh)
+        ) {
           warn(`${tag} ${check.id} 字段不完整`);
         }
       }
@@ -245,31 +332,11 @@ for (const file of chapterFiles) {
     if (!Array.isArray(unit.keywords) || unit.keywords.length < 3) {
       warn(`${tag} keywords 少于 3 个`);
     }
-    if (unit.interactive !== undefined) {
-      const spec = unit.interactive;
-      if (typeof spec !== 'object' || spec === null) {
-        warn(`${tag} interactive 不是对象`);
-      } else {
-        if (!isNonEmptyString(spec.key)) {
-          warn(`${tag} interactive.key 必须是非空字符串`);
-        } else if (!interactiveKeys.has(spec.key)) {
-          warn(`${tag} interactive.key 不在交互注册表中: ${spec.key}`);
-        }
-        if (!INTERACTIVE_KINDS.has(String(spec.kind))) {
-          warn(`${tag} interactive.kind 非法: ${String(spec.kind)}（应为 canvas/state/game）`);
-        }
-        if (spec.checkId !== undefined) {
-          if (!isNonEmptyString(spec.checkId)) {
-            warn(`${tag} interactive.checkId 必须是非空字符串`);
-          } else if (!Array.isArray(unit.checks) || !unit.checks.some((c) => c.id === spec.checkId)) {
-            warn(`${tag} interactive.checkId 不存在于该单元 checks: ${spec.checkId}`);
-          }
-        }
-      }
-    }
   }
   console.log(
-    `章节 ${String(chapter.order).padStart(2)} ${chapter.id.padEnd(12)} ${String(chapter.units.length).padStart(2)} 单元  ${issues.length === before ? '✓' : `⚠ ${issues.length - before} 处问题`}`,
+    `章节 ${String(chapter.order).padStart(2)} ${chapter.id.padEnd(10)} ${String(chapter.units.length).padStart(2)} 单元  ${
+      issues.length === before ? '✓' : `⚠ ${issues.length - before} 处问题`
+    }`,
   );
   chapters.push(chapter);
 }
@@ -277,27 +344,101 @@ for (const file of chapterFiles) {
 const chapterIds = new Set<string>();
 const allUnitIds = new Set<string>();
 const allCheckIds = new Set<string>();
-for (const c of chapters) {
-  if (chapterIds.has(c.id)) warn(`chapter id 重复: ${c.id}`);
-  chapterIds.add(c.id);
-  for (const u of c.units ?? []) {
-    if (allUnitIds.has(u.id)) warn(`unit id 跨章节重复: ${u.id}`);
-    allUnitIds.add(u.id);
-    for (const chk of u.checks ?? []) {
-      if (allCheckIds.has(chk.id)) warn(`check id 跨章节重复: ${chk.id}`);
-      allCheckIds.add(chk.id);
+for (const chapter of chapters) {
+  if (chapterIds.has(chapter.id)) warn(`chapter id 重复: ${chapter.id}`);
+  chapterIds.add(chapter.id);
+  for (const unit of chapter.units ?? []) {
+    if (allUnitIds.has(unit.id)) warn(`unit id 跨章节重复: ${unit.id}`);
+    allUnitIds.add(unit.id);
+    for (const check of unit.checks ?? []) {
+      if (!isNonEmptyString(check.id)) continue;
+      if (allCheckIds.has(check.id)) warn(`check id 跨章节重复: ${check.id}`);
+      allCheckIds.add(check.id);
     }
   }
 }
 
+console.log(`章节合计: ${chapters.length} 章 / ${allUnitIds.size} 单元 / ${allCheckIds.size} 道阅读自测`);
+
+if (chapters.length !== EXPECTED.chapters) {
+  warn(`[counts] 章节应为 ${EXPECTED.chapters}，实际 ${chapters.length}`);
+}
+if (allUnitIds.size !== EXPECTED.units) {
+  warn(`[counts] 单元应为 ${EXPECTED.units}，实际 ${allUnitIds.size}`);
+}
+if (allCheckIds.size !== EXPECTED.checks) {
+  warn(`[counts] 阅读自测应为 ${EXPECTED.checks}，实际 ${allCheckIds.size}`);
+}
+
+/* ------------------------------------------------------------------ */
+/* 5. 场景注册表                                                       */
+/* ------------------------------------------------------------------ */
+
+const REQUIRED_SCENES = ['engine-01', 'engine-02', 'engine-03', 'engine-04', 'engine-05', 'garage'];
+const registryFile = resolve(root, 'src/three/scenes/registry.ts');
+
+if (!existsSync(registryFile)) {
+  warn('[scenes] 缺少 src/three/scenes/registry.ts');
+} else {
+  const src = readFileSync(registryFile, 'utf8');
+  const block = src.match(/SCENE_REGISTRY\s*(?::[^=]+)?=\s*\{([\s\S]*?)\};/);
+  const keys = new Set<string>();
+  if (block) {
+    for (const m of block[1].matchAll(/['"]?([A-Za-z0-9_-]+)['"]?\s*:/g)) keys.add(m[1]);
+  } else {
+    warn('[scenes] registry.ts 中找不到 SCENE_REGISTRY 对象字面量');
+  }
+  const missing = REQUIRED_SCENES.filter((id) => !keys.has(id));
+  if (missing.length > 0) {
+    warn(`[scenes] SCENE_REGISTRY 缺少: ${missing.join(', ')}`);
+  }
+  console.log(
+    `场景注册表: ${keys.size} 个场景 [${[...keys].join(', ')}]${missing.length ? ' · ⚠ 缺少场景' : ' ✓'}`,
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* 5b. 自动注册的单元场景（src/three/scenes/units/<unitId>.ts）         */
+/* ------------------------------------------------------------------ */
+
+const unitsDir = resolve(root, 'src/three/scenes/units');
+const unitSceneFiles = existsSync(unitsDir)
+  ? readdirSync(unitsDir)
+      .filter((f) => f.endsWith('.ts'))
+      .sort()
+  : [];
+const unitSceneIds: string[] = [];
+
+for (const file of unitSceneFiles) {
+  const unitId = file.replace(/\.ts$/, '');
+  const src = readFileSync(join(unitsDir, file), 'utf8');
+  if (!/export\s+default\b/.test(src)) {
+    warn(`[scenes/units] ${file} 缺少 export default（SceneDefinition），不会被自动注册`);
+    continue;
+  }
+  const escaped = unitId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  if (!new RegExp(`id\\s*:\\s*['"]${escaped}['"]`).test(src)) {
+    warn(`[scenes/units] ${file} 的 definition.id 必须等于文件名（${unitId}），否则会被 registry 跳过`);
+    continue;
+  }
+  unitSceneIds.push(unitId);
+}
+
 console.log(
-  `章节合计: ${chapters.length} 章 / ${allUnitIds.size} 单元 / ${allCheckIds.size} 道阅读自测`,
+  unitSceneIds.length > 0
+    ? `单元场景（自动注册）: ${unitSceneIds.length} 个 [${unitSceneIds.join(', ')}] ✓`
+    : '单元场景（自动注册）: 0 个（src/three/scenes/units/ 为空，构建照常通过）',
 );
+
+/* ------------------------------------------------------------------ */
+/* 汇总                                                                */
+/* ------------------------------------------------------------------ */
 
 if (issues.length) {
   console.error(`\n发现 ${issues.length} 处问题：`);
-  for (const issue of issues.slice(0, 80)) console.error(` - ${issue}`);
-  if (issues.length > 80) console.error(` … 另有 ${issues.length - 80} 处`);
+  for (const issue of issues.slice(0, 60)) console.error(` - ${issue}`);
+  if (issues.length > 60) console.error(` … 另有 ${issues.length - 60} 处`);
   process.exit(1);
 }
-console.log('\n内容校验全部通过 ✓');
+
+console.log('\n内容基线校验全部通过 ✓');

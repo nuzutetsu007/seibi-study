@@ -1,4 +1,4 @@
-/* 设计 token：A「整備マニュアル」——石墨蓝黑 + 琥珀强调 + 青色术语 */
+/* 设计 token：整備マニュアル × 3D ガレージ（炭黑车间 + 钢灰 + 琥珀强调 + 青色数据） */
 :root {
   color-scheme: dark;
 
@@ -8,34 +8,61 @@
   --surface: #11161e;
   --surface-2: #171e28;
   --surface-3: #1d2633;
+  --canvas-bg: #0b0f15;
+
+  /* 3D 车间 / HUD 面板 */
+  --panel: rgba(14, 19, 26, 0.82);
+  --panel-solid: #0f151d;
+  --panel-border: rgba(120, 140, 165, 0.22);
+  --hud-bg: rgba(10, 13, 18, 0.72);
+  --hud-border: rgba(120, 140, 165, 0.26);
+
+  /* 金属 / 车间色 */
+  --steel: #8d99a6;
+  --steel-2: #6b7684;
+  --steel-dark: #2b3440;
+  --aluminum: #b9c2cc;
+  --rubber: #1b1f26;
 
   /* 描边 */
   --border: #263241;
   --border-soft: #1b2430;
+  --border-strong: #33445a;
 
   /* 文字 */
   --text: #e8edf2;
   --text-2: #93a1b1;
   --text-3: #5c6b7c;
 
-  /* 强调 */
+  /* 强调（琥珀） */
   --amber: #f5a524;
   --amber-strong: #ffb84d;
   --amber-ink: #1a1204;
   --amber-soft: rgba(245, 165, 36, 0.12);
   --amber-line: rgba(245, 165, 36, 0.4);
 
-  /* 术语 / 链接 */
+  /* 数据 / 术语（青色） */
   --cyan: #58c4dc;
+  --cyan-strong: #7ad8ee;
   --cyan-soft: rgba(88, 196, 220, 0.12);
+  --cyan-line: rgba(88, 196, 220, 0.34);
 
   /* 语义 */
   --green: #34d399;
   --green-soft: rgba(52, 211, 153, 0.12);
   --red: #f87171;
   --red-soft: rgba(248, 113, 113, 0.12);
+  --hot: #ff6b3d;
+  --hot-soft: rgba(255, 107, 61, 0.14);
 
-  /* 字体 */
+  /* 3D 流体 / 介质（与 three/core/materials.ts 的 PALETTE 对应） */
+  --fluid-oil: #f5a524;
+  --fluid-coolant: #4fb3e8;
+  --fluid-fuel: #e0b64a;
+  --fluid-exhaust: #7a828c;
+  --fluid-intake: #8ad8ff;
+
+  /* 字体：仅系统字体，不加载任何在线字体 */
   --font-sans:
     -apple-system, BlinkMacSystemFont, 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Yu Gothic UI',
     'Noto Sans JP', 'PingFang SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
@@ -49,19 +76,42 @@
   --fs-md: 1.15rem;
   --fs-lg: 1.35rem;
   --fs-xl: 1.65rem;
+  --fs-2xl: 2.05rem;
 
   /* 形状 / 间距 */
   --radius-card: 14px;
   --radius-btn: 10px;
   --radius-pill: 999px;
-  --maxw: 560px;
+  --radius-sm: 8px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+
+  /* 布局 */
+  --maxw: 1280px;
+  --maxw-narrow: 760px;
+  --topbar-h: 58px;
   --tabbar-h: 62px;
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-left: env(safe-area-inset-left, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
 
+  /* 阴影 / 层级 */
+  --shadow-1: 0 8px 30px rgba(0, 0, 0, 0.45);
+  --shadow-2: 0 18px 48px rgba(0, 0, 0, 0.55);
+  --z-canvas: 0;
+  --z-hud: 5;
+  --z-header: 30;
+  --z-tabbar: 40;
+  --z-sheet: 60;
+  --z-toast: 80;
+
   /* 动效 */
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
   --dur: 180ms;
+  --dur-slow: 320ms;
 }

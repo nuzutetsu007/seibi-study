@@ -8,6 +8,7 @@ import VocabChips from './VocabChips';
 import {
   formatAnswerValue,
   modeLabelOf,
+  sourceBadgeOf,
   type QuizItem,
   type SessionConfig,
 } from './quizData';
@@ -155,6 +156,7 @@ export default function SessionView({ config, queue, onExit, onRestart }: Sessio
     const correctCount = results.filter(Boolean).length;
     const totalCount = results.length;
     const pct = totalCount > 0 ? Math.round((correctCount / totalCount) * 100) : 0;
+    const wrongItems = queue.filter((_, i) => results[i] === false);
     return (
       <div className="quiz-page">
         <div className="card quiz-result">
@@ -178,7 +180,33 @@ export default function SessionView({ config, queue, onExit, onRestart }: Sessio
           </div>
           <p className="muted quiz-result-text">
             本次答对 {correctCount} / {totalCount} 题 · 正确率 {pct}%
+            {wrongItems.length > 0 && ` · 答错 ${wrongItems.length} 题`}
           </p>
+
+          {wrongItems.length > 0 && (
+            <section className="quiz-result-review" aria-label="答错回顾">
+              <h2 className="quiz-explain-title">答错回顾</h2>
+              <ul className="quiz-result-list">
+                {wrongItems.map((wrong) => {
+                  const wrongBadge = sourceBadgeOf(wrong);
+                  return (
+                    <li key={wrong.key} className="quiz-result-row">
+                      <span className="quiz-result-row-top">
+                        <span className={wrongBadge.className}>{wrongBadge.label}</span>
+                        <span className="mono amber quiz-result-row-ans">
+                          正解 {formatAnswerValue(wrong, wrong.answer)}
+                        </span>
+                      </span>
+                      <span className="quiz-result-row-stem" lang="ja">
+                        <RubyText text={wrong.stemJa} ruby={settings.showFurigana} />
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          )}
+
           <div className="quiz-result-actions">
             <button
               type="button"
@@ -217,7 +245,7 @@ export default function SessionView({ config, queue, onExit, onRestart }: Sessio
   const progressPct = total > 0 ? ((index + 1) / total) * 100 : 0;
 
   return (
-    <div className="quiz-page">
+    <div className="quiz-page quiz-page-session">
       <div className="quiz-session-top">
         <button
           type="button"

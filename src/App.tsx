@@ -1,12 +1,22 @@
-import { useEffect, useState } from 'react';
-import ReadingPage from './features/reading/ReadingPage';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import GaragePage from './features/garage/GaragePage';
+import ReadingPage, { type ReadingNavigation } from './features/reading/ReadingPage';
 import QuizPage from './features/quiz/QuizPage';
-import FlashcardsPage from './features/flashcards/FlashcardsPage';
 import { SettingsSheet } from './components/SettingsSheet';
 import { initStorage, type StorageInfo } from './lib/db';
 import { SettingsProvider } from './lib/settings';
 
-type Tab = 'reading' | 'quiz' | 'flashcards';
+type Tab = 'garage' | 'reading' | 'quiz';
+
+function GarageIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M3 20V9.5L12 4l9 5.5V20" />
+      <path d="M7 20v-5.5h10V20" />
+      <path d="M9.5 17.2h5" />
+    </svg>
+  );
+}
 
 function BookIcon() {
   return (
@@ -30,17 +40,6 @@ function QuizIcon() {
   );
 }
 
-function FlashcardsIcon() {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <rect x="5" y="7" width="14" height="12" rx="2.5" transform="rotate(-5 12 13)" />
-      <path d="M8 4.5h8.5a2 2 0 0 1 2 1.8" opacity="0.65" />
-      <path d="M9 11h6" />
-      <path d="M9 14.5h4" />
-    </svg>
-  );
-}
-
 function GearIcon() {
   return (
     <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -51,9 +50,27 @@ function GearIcon() {
 }
 
 function AppInner() {
-  const [tab, setTab] = useState<Tab>('reading');
+  const [tab, setTab] = useState<Tab>('garage');
   const [storage, setStorage] = useState<StorageInfo>({ backend: 'memory', persisted: false });
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [readingNav, setReadingNav] = useState<ReadingNavigation | null>(null);
+  const readingNavNonce = useRef(0);
+
+  const openReadingChapter = useCallback((chapterId: string) => {
+    readingNavNonce.current += 1;
+    setReadingNav({ nonce: readingNavNonce.current, kind: 'chapter', chapterId });
+    setTab('reading');
+  }, []);
+
+  const openReadingUnit = useCallback((unitId: string) => {
+    readingNavNonce.current += 1;
+    setReadingNav({ nonce: readingNavNonce.current, kind: 'unit', unitId });
+    setTab('reading');
+  }, []);
+
+  const consumeReadingNav = useCallback((nonce: number) => {
+    setReadingNav((prev) => (prev && prev.nonce === nonce ? null : prev));
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -66,6 +83,12 @@ function AppInner() {
       cancelled = true;
     };
   }, []);
+
+  const tabs: { id: Tab; ja: string; zh: string; icon: React.ReactNode }[] = [
+    { id: 'garage', ja: 'ガレージ', zh: '车库', icon: <GarageIcon /> },
+    { id: 'reading', ja: '読書', zh: '阅读', icon: <BookIcon /> },
+    { id: 'quiz', ja: '刷題', zh: '刷题', icon: <QuizIcon /> },
+  ];
 
   return (
     <div className="app">
@@ -80,8 +103,10 @@ function AppInner() {
               </svg>
             </div>
             <div className="brand-text">
-              <span className="brand-title">整備スタディ</span>
-              <span className="brand-sub">特定技能1号 · 自動車整備 · 学科</span>
+              <span className="brand-title">整備スタディ 3D</span>
+              <span className="brand-sub" lang="ja">
+                特定技能1号 · 自動車整備 · 3D 整備マニュアル
+              </span>
             </div>
           </div>
           <button
@@ -96,49 +121,33 @@ function AppInner() {
       </header>
 
       <main className="app-main">
+        <section className="page" hidden={tab !== 'garage'} aria-label="车库">
+          <GaragePage onOpenChapter={openReadingChapter} onOpenUnit={openReadingUnit} />
+        </section>
         <section className="page" hidden={tab !== 'reading'} aria-label="阅读">
-          <ReadingPage />
+          <ReadingPage navigation={readingNav} onNavigationConsumed={consumeReadingNav} />
         </section>
         <section className="page" hidden={tab !== 'quiz'} aria-label="刷题">
           <QuizPage />
-        </section>
-        <section className="page" hidden={tab !== 'flashcards'} aria-label="单词">
-          <FlashcardsPage />
         </section>
       </main>
 
       <nav className="tabbar" aria-label="主导航">
         <div className="tabbar-inner" role="tablist">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'reading'}
-            className="tab-btn"
-            onClick={() => setTab('reading')}
-          >
-            <BookIcon />
-            <span>阅读</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'quiz'}
-            className="tab-btn"
-            onClick={() => setTab('quiz')}
-          >
-            <QuizIcon />
-            <span>刷题</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'flashcards'}
-            className="tab-btn"
-            onClick={() => setTab('flashcards')}
-          >
-            <FlashcardsIcon />
-            <span>单词</span>
-          </button>
+          {tabs.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              role="tab"
+              aria-selected={tab === item.id}
+              className="tab-btn"
+              onClick={() => setTab(item.id)}
+            >
+              {item.icon}
+              <span lang="ja">{item.ja}</span>
+              <span className="tab-btn-sub">{item.zh}</span>
+            </button>
+          ))}
         </div>
       </nav>
 

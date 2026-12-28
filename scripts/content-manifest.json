@@ -1,0 +1,158 @@
+{
+  "description": "内容基线清单：src/data、src/types.ts、src/assets/figures 均为旧版 web/src 的逐字节复制；由 pnpm validate:content 校验。",
+  "source": "web/src/data + web/src/types.ts + web/src/assets/figures",
+  "hash": "sha256",
+  "fileCount": 30,
+  "files": [
+    {
+      "path": "src/assets/figures/t1-03.jpg",
+      "sha256": "489e2fe8566febf064e0ff09cb01cef6ea9b5f4d8ae5fe1a81437c8bede7e54c",
+      "bytes": 28437
+    },
+    {
+      "path": "src/assets/figures/t1-04.jpg",
+      "sha256": "20a9c3eb75289ed6d9c956792040e9b1cdbe5801e4bfca66c6b92080f145bf5e",
+      "bytes": 65820
+    },
+    {
+      "path": "src/assets/figures/t1-10.jpg",
+      "sha256": "8237f83f597b100698f88f48cab8f6fbff4c3ff9326779770010ae06b3738c00",
+      "bytes": 36849
+    },
+    {
+      "path": "src/assets/figures/t1-11.jpg",
+      "sha256": "1221475090b6060300a4bf892362e6cbf1d1556d2fd60e061ce88ba2d81622d0",
+      "bytes": 45730
+    },
+    {
+      "path": "src/assets/figures/t1-12.jpg",
+      "sha256": "3c533af59bd358ff4697b17ce12dd544fa6f29d48afacf7aba2e46b1b1049707",
+      "bytes": 19559
+    },
+    {
+      "path": "src/assets/figures/t1-16.jpg",
+      "sha256": "9b0543cd04aa5194c8e83c39b90091ede580bcd978d37b240581fb61258457fd",
+      "bytes": 22595
+    },
+    {
+      "path": "src/assets/figures/t1-19.jpg",
+      "sha256": "9a1d7148df4f2c419ec7b7e87a23cc07248d812c99533d911e527e1813f42feb",
+      "bytes": 41463
+    },
+    {
+      "path": "src/assets/figures/t1-20.jpg",
+      "sha256": "b43b40a9ac79f891c54cf0c86576c92bcf455ed6b68dce3c7769dfe79563ec92",
+      "bytes": 35561
+    },
+    {
+      "path": "src/assets/figures/t1-25.jpg",
+      "sha256": "b8728ce99fc4f9b14debd2660770ec5371b4fb4b2328ef32168a46ad0b6b66bb",
+      "bytes": 63312
+    },
+    {
+      "path": "src/assets/figures/t2-31.jpg",
+      "sha256": "0182e257954d1be9af3767e100666639847c6348663e39147984dd16518238db",
+      "bytes": 8903
+    },
+    {
+      "path": "src/data/chapters/engine.ts",
+      "sha256": "b1f3805975905cf6418dfa1bdbcfa1d9fcf4337c5084d7cfbcfc72dfc5f92597",
+      "bytes": 52624
+    },
+    {
+      "path": "src/data/chapters/index.ts",
+      "sha256": "234679d5f45e4df865955969d08ed0e33049052f754030b9cd38af24b4541dc9",
+      "bytes": 1454
+    },
+    {
+      "path": "src/data/chapters/modules/ch02-fuel.ts",
+      "sha256": "1d43705dd90dedd800074a3bdf5076c6d822cda304e6ac921e24c62ced809092",
+      "bytes": 46483
+    },
+    {
+      "path": "src/data/chapters/modules/ch03-drivetrain.ts",
+      "sha256": "49e518ff7066808a9ef740144189948c2414aa74986e255394a44ed075f37b60",
+      "bytes": 35560
+    },
+    {
+      "path": "src/data/chapters/modules/ch04-chassis.ts",
+      "sha256": "ce52dd2742ef3f5fff0f54422091a1e11a9407cbe142ce55f9c99ebdce656a9b",
+      "bytes": 45629
+    },
+    {
+      "path": "src/data/chapters/modules/ch05-brakes.ts",
+      "sha256": "43d7e7015c60e7d046deea5c0b91e40b0ef07b9916b45a7dd7bfcc83c13675e1",
+      "bytes": 40234
+    },
+    {
+      "path": "src/data/chapters/modules/ch06-electrical.ts",
+      "sha256": "4a35f9d0a18a5a1c9f586ee7c425a07c3ecaf415f8be0e7a4e17a08db33a9787",
+      "bytes": 50478
+    },
+    {
+      "path": "src/data/chapters/modules/ch07-inspection.ts",
+      "sha256": "cd9c768b469295118406bddaaa4c431e93da0ac7db4126c707398d6638146763",
+      "bytes": 38440
+    },
+    {
+      "path": "src/data/chapters/modules/ch08-materials.ts",
+      "sha256": "764e1aaaf2be0ad0d62c4ec74e1548c91139a5d9cfb89bc1b5cef853bf5a992d",
+      "bytes": 56662
+    },
+    {
+      "path": "src/data/figures.ts",
+      "sha256": "04ede7d4458862ddd5d04f72a0a8a3cad75d2c5230f32c742074e85726372fd3",
+      "bytes": 1032
+    },
+    {
+      "path": "src/data/index.ts",
+      "sha256": "a2ed6cb7a69c24c286d2e7ccfb8b2bd3a9e9a49a6c2c2ddb2c0af2a925f904fe",
+      "bytes": 92
+    },
+    {
+      "path": "src/data/officialQuestions.ts",
+      "sha256": "691b8c8657689c7f979ef1223a5fe79c79f8b74d4f9168cf52f3aa3b6941fa30",
+      "bytes": 1463
+    },
+    {
+      "path": "src/data/questions/jica-r3-1-dsl.json",
+      "sha256": "8a1257a7165dc2dc24c90bcb86ec954ebcf0d631f508df3c2d3a6bf5432b069c",
+      "bytes": 38877
+    },
+    {
+      "path": "src/data/questions/jica-r3-1-gas.json",
+      "sha256": "7b25f39b0ac3af944cfc61c4f5a0e26365b0350b2c342f010065539c85319bbe",
+      "bytes": 47837
+    },
+    {
+      "path": "src/data/questions/jica-r3-2-dsl.json",
+      "sha256": "174531a06397f580a2a6c0c1b9aef685ba7187c4d127bd5459492ba131eaa54f",
+      "bytes": 37164
+    },
+    {
+      "path": "src/data/questions/jica-r3-2-gas.json",
+      "sha256": "524ea2467caf059effdd435c3d3b6c63c01f782e5450eea2757cd41546d28b09",
+      "bytes": 43842
+    },
+    {
+      "path": "src/data/questions/official-1.json",
+      "sha256": "9c29e6a689871718c70f7e331f09b622e266102b15cec9c7c1a6f3873f4cb0ba",
+      "bytes": 41555
+    },
+    {
+      "path": "src/data/questions/official-2.json",
+      "sha256": "5405da5027c1753edfd769c2f86eff93a2dd3e336eab47ae94f6045060001245",
+      "bytes": 124631
+    },
+    {
+      "path": "src/data/vocab.ts",
+      "sha256": "08153407f9f4546aa2515be2d1b9b9dc054653a1fb9cbee53752988898adea7c",
+      "bytes": 5758
+    },
+    {
+      "path": "src/types.ts",
+      "sha256": "09117856b555ac2d3f4430a403841107915e58db44975009025301a164328510",
+      "bytes": 4464
+    }
+  ]
+}

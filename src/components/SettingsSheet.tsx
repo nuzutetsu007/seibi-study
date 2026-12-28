@@ -1,6 +1,10 @@
+/**
+ * 设置面板：振假名开关、字号、存储状态、进度备份导出 / 导入。
+ * 复用 src/lib/db.ts 的导出 / 导入 / 自检函数（备份格式与旧版完全兼容）。
+ * 不含闪卡 / 生词本设置。
+ */
 import { useEffect, useRef, useState } from 'react';
 import {
-  DAILY_NEW_CARDS_OPTIONS,
   exportBackup,
   importBackup,
   resetAll,
@@ -121,7 +125,7 @@ export function SettingsSheet({ open, onClose, storage }: SettingsSheetProps) {
   };
 
   const handleReset = async () => {
-    if (!window.confirm('确定清空全部进度、生词、笔记和设置吗？此操作不可撤销。')) return;
+    if (!window.confirm('确定清空全部进度、笔记和设置吗？此操作不可撤销。')) return;
     await resetAll();
     window.location.reload();
   };
@@ -195,28 +199,6 @@ export function SettingsSheet({ open, onClose, storage }: SettingsSheetProps) {
             </div>
           </div>
 
-          <div className="section-title">单词闪卡</div>
-          <div className="card">
-            <div className="setting-row">
-              <div>
-                <div className="setting-label">每日新词</div>
-                <div className="setting-desc">每天从词库里最多加入多少张新卡（0 = 不限）</div>
-              </div>
-              <div className="segmented" role="group" aria-label="每日新词上限">
-                {DAILY_NEW_CARDS_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    aria-pressed={(settings.dailyNewCards ?? 20) === opt.value}
-                    onClick={() => void updateSettings({ dailyNewCards: opt.value })}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-
           <div className="section-title">离线与备份</div>
           <div className="card">
             <div className="setting-row">
@@ -234,7 +216,7 @@ export function SettingsSheet({ open, onClose, storage }: SettingsSheetProps) {
               <div style={{ flex: '1 1 140px' }}>
                 <div className="setting-label">备份进度</div>
                 <div className="setting-desc">
-                  单文件版或 iOS 预览的存储可能被清掉；进度重要时请定期导出 JSON 备份。
+                  进度重要时请定期导出 JSON 备份；旧版（seibi-study）的备份文件可直接导入。
                 </div>
               </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
@@ -294,7 +276,7 @@ export function SettingsSheet({ open, onClose, storage }: SettingsSheetProps) {
             <div className="setting-row">
               <div>
                 <div className="setting-label red">清空全部数据</div>
-                <div className="setting-desc">删除本机上的进度、SRS 队列、生词本和笔记</div>
+                <div className="setting-desc">删除本机上的进度、SRS 队列和笔记</div>
               </div>
               <button type="button" className="btn btn-danger btn-sm" onClick={() => void handleReset()}>
                 清空
@@ -303,9 +285,9 @@ export function SettingsSheet({ open, onClose, storage }: SettingsSheetProps) {
           </div>
 
           <p className="setting-desc" style={{ marginTop: 14, textAlign: 'center' }}>
-            整備スタディ v0.1 · 完全本地运行，不联网、无账号
+            整備スタディ 3D v0.1 · 完全本地运行，不联网、无账号
             <br />
-            资料来源：JASPA 特定技能 自動車整備 官方例題
+            资料来源：JASPA 特定技能 自動車整備 官方例題 / JICA 3級 過去問
           </p>
         </div>
       </div>
@@ -317,3 +299,5 @@ export function SettingsSheet({ open, onClose, storage }: SettingsSheetProps) {
     </>
   );
 }
+
+export default SettingsSheet;

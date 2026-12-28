@@ -2,7 +2,6 @@ import { useCallback, useState } from 'react';
 import './quiz.css';
 import HomeView from './HomeView';
 import SessionView from './SessionView';
-import VocabListView from './VocabListView';
 import WrongListView from './WrongListView';
 import {
   buildSessionQueue,
@@ -12,7 +11,7 @@ import {
   type SessionConfig,
 } from './quizData';
 
-type View = 'home' | 'session' | 'wrong' | 'vocab';
+type View = 'home' | 'session' | 'wrong';
 
 interface ActiveSession {
   config: SessionConfig;
@@ -89,16 +88,11 @@ export default function QuizPage() {
     return <WrongListView onBack={() => setView('home')} onStart={handleStartWrong} />;
   }
 
-  if (view === 'vocab') {
-    return <VocabListView onBack={() => setView('home')} />;
-  }
-
   return (
     <HomeView
       onStartPractice={handleStartPractice}
       onStartReview={handleStartReview}
       onOpenWrong={() => setView('wrong')}
-      onOpenVocab={() => setView('vocab')}
     />
   );
 }

@@ -1,0 +1,414 @@
+/* 车库首页（只作用于 .garage 内，不改全局样式） */
+
+.garage {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+/* ------------------------------------------------------------------ */
+/* 页头                                                                */
+/* ------------------------------------------------------------------ */
+
+.garage-head {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.garage-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 10px;
+  font-size: var(--fs-xl);
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--text);
+}
+.garage-title-zh {
+  font-size: var(--fs-base);
+  font-weight: 600;
+  color: var(--text-2);
+}
+.garage-lead {
+  max-width: 80ch;
+  font-size: var(--fs-base);
+  line-height: 1.65;
+  color: var(--text-2);
+}
+
+/* ------------------------------------------------------------------ */
+/* 主视觉 + 侧栏                                                       */
+/* ------------------------------------------------------------------ */
+
+.garage-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(300px, 1fr);
+  gap: var(--space-4);
+  align-items: start;
+  min-width: 0;
+}
+.garage-hero-stage {
+  min-width: 0;
+}
+
+/* ThreeViewport の高さをこのページ用に上書き（.tv-stage を外側 className で狙う） */
+.garage-tv .tv-stage {
+  height: clamp(340px, 46vh, 560px);
+}
+
+.garage-hero-side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.garage-hero-side > .card + .card {
+  margin-top: 0;
+}
+
+/* ------------------------------------------------------------------ */
+/* 进度概览                                                            */
+/* ------------------------------------------------------------------ */
+
+.garage-stats-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+.garage-stats-title {
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--text-2);
+}
+.garage-stats-pct {
+  font-size: var(--fs-2xl);
+  font-weight: 700;
+  line-height: 1;
+  color: var(--amber);
+}
+.garage-stats-bar {
+  margin-top: 10px;
+  height: 8px;
+}
+.garage-stats-note {
+  margin-top: 8px;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+
+.garage-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 14px 0 0;
+}
+.garage-stat {
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-soft);
+  background: var(--surface-2);
+}
+.garage-stat dt {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--text-3);
+}
+.garage-stat dd {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 5px 0 0;
+  font-size: var(--fs-md);
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--text);
+}
+.garage-stat-unit {
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  color: var(--text-3);
+}
+
+/* ------------------------------------------------------------------ */
+/* 阅读引导                                                            */
+/* ------------------------------------------------------------------ */
+
+.garage-hint {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.garage-hint-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--fs-base);
+  font-weight: 700;
+  color: var(--text);
+}
+.garage-hint-arrow {
+  color: var(--amber);
+}
+.garage-hint p {
+  font-size: var(--fs-sm);
+  line-height: 1.7;
+  color: var(--text-2);
+}
+.garage-hint-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.garage-hint-list li {
+  position: relative;
+  padding-left: 14px;
+  font-size: var(--fs-sm);
+  line-height: 1.6;
+  color: var(--text-2);
+}
+.garage-hint-list li::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0.62em;
+  width: 5px;
+  height: 5px;
+  border-radius: 2px;
+  background: var(--amber);
+}
+
+/* ------------------------------------------------------------------ */
+/* 章节列表                                                            */
+/* ------------------------------------------------------------------ */
+
+.garage-chapter-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(330px, 1fr));
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.garage-chapter {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 14px 15px;
+  border-radius: var(--radius-card);
+  border: 1px solid var(--border-soft);
+  border-left: 3px solid var(--border);
+  background: var(--surface);
+}
+.garage-chapter.is-ready {
+  border-left-color: var(--amber);
+  background:
+    linear-gradient(180deg, var(--amber-soft), transparent 46%),
+    var(--surface);
+}
+
+.garage-chapter-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.garage-chapter-meta {
+  margin-left: auto;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.garage-chapter-title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: var(--fs-md);
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--text);
+}
+.garage-chapter-title-zh {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text-2);
+}
+.garage-chapter-summary {
+  font-size: var(--fs-sm);
+  line-height: 1.65;
+  color: var(--text-2);
+}
+.garage-chapter-bar {
+  height: 5px;
+}
+.garage-chapter.is-ready .garage-chapter-bar > span {
+  background: var(--amber);
+}
+
+.garage-units {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 0;
+  padding: 1px 0 0;
+  list-style: none;
+  border-top: 1px solid var(--border-soft);
+  padding-top: 8px;
+}
+.garage-unit {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+  color: var(--text-3);
+}
+.garage-unit-no {
+  flex: none;
+  min-width: 1.2em;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+.garage-unit-title {
+  min-width: 0;
+}
+.garage-unit-zh {
+  color: var(--text-3);
+}
+.garage-unit.is-done .garage-unit-title {
+  color: var(--text-2);
+}
+.garage-unit.is-done .garage-unit-title::after {
+  content: ' ✓';
+  color: var(--green);
+  font-weight: 700;
+}
+
+.garage-chapter-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+
+/* ------------------------------------------------------------------ */
+/* 响应式                                                              */
+/* ------------------------------------------------------------------ */
+
+@media (max-width: 1020px) {
+  .garage-hero {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .garage-tv .tv-stage {
+    height: clamp(300px, 46vh, 460px);
+  }
+  .garage-hero-side {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    align-items: start;
+  }
+}
+
+@media (max-width: 720px) {
+  .garage-title {
+    font-size: var(--fs-lg);
+  }
+  .garage-tv .tv-stage {
+    height: clamp(260px, 42vh, 380px);
+  }
+  .garage-chapter-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* 跳转按钮（App 传入 onOpenChapter / onOpenUnit 时）                  */
+/* ------------------------------------------------------------------ */
+
+.garage-hint-actions,
+.garage-chapter-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+.garage-chapter-actions {
+  padding-top: 2px;
+}
+.garage-chapter-open {
+  white-space: nowrap;
+}
+.garage-chapter:not(.is-ready) .garage-chapter-open {
+  background: var(--surface-2);
+  border-color: var(--border);
+  color: var(--text);
+}
+.garage-chapter:not(.is-ready) .garage-chapter-open:hover {
+  background: var(--surface-3);
+}
+.garage-hint-resume {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+}
+.garage-hint-resume-label {
+  font-size: var(--fs-xs);
+  color: var(--amber);
+  font-weight: 700;
+}
+.garage-hint-resume-title {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 单元列表：可点击时整行作为按钮（命中区域更大） */
+.garage-unit.is-clickable {
+  padding: 0;
+}
+.garage-unit-hit {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 3px 6px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background var(--dur) var(--ease),
+    border-color var(--dur) var(--ease);
+}
+.garage-unit-hit:hover {
+  background: var(--surface-2);
+  border-color: var(--border-soft);
+}
+.garage-unit-hit:hover .garage-unit-title {
+  color: var(--text);
+}
+.garage-unit-hit:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 1px;
+}

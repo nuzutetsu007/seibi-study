@@ -4,7 +4,6 @@ import {
   getDueCards,
   getQuestionStats,
   getSrsCards,
-  getVocab,
   getWrongQuestionIds,
   type QuestionStat,
 } from '../../lib/db';
@@ -19,32 +18,32 @@ interface HomeViewProps {
   onStartPractice: (filter: PracticeFilter, order: PracticeOrder) => void;
   onStartReview: () => void;
   onOpenWrong: () => void;
-  onOpenVocab: () => void;
 }
 
 interface HomeStats {
+  /** 题库总题数（官方例題 + 过去问） */
+  total: number;
+  /** 已作答题数 */
   practiced: number;
   accuracy: number | null;
   dueCount: number;
   nextDue: string | null;
   wrongCount: number;
-  vocabCount: number;
 }
 
 const EMPTY_STATS: HomeStats = {
+  total: OFFICIAL_QUESTIONS.length,
   practiced: 0,
   accuracy: null,
   dueCount: 0,
   nextDue: null,
   wrongCount: 0,
-  vocabCount: 0,
 };
 
 export default function HomeView({
   onStartPractice,
   onStartReview,
   onOpenWrong,
-  onOpenVocab,
 }: HomeViewProps) {
   const [filter, setFilter] = useState<PracticeFilter>('all');
   const [order, setOrder] = useState<PracticeOrder>('seq');
@@ -70,7 +69,6 @@ export default function HomeView({
     let dueCards: Awaited<ReturnType<typeof getDueCards>> = [];
     let allCards: Awaited<ReturnType<typeof getSrsCards>> = [];
     let wrongIds: string[] = [];
-    let vocabCount = 0;
 
     try {
       qstats = await getQuestionStats();
@@ -92,11 +90,6 @@ export default function HomeView({
     } catch (err) {
       console.warn('[quiz] 读取错题失败', err);
     }
-    try {
-      vocabCount = (await getVocab()).length;
-    } catch (err) {
-      console.warn('[quiz] 读取生词本失败', err);
-    }
 
     const officialIds = new Set(OFFICIAL_QUESTIONS.map((q) => q.id));
     let practiced = 0;
@@ -109,8 +102,10 @@ export default function HomeView({
       attemptsCorrect += stat.correct;
     }
 
+    // 到期复习只统计能解析成题目 / 阅读自测的卡片（单词闪卡不再进入刷题）
     const dueItems = new Set<string>();
     for (const card of dueCards) {
+      if (card.kind !== 'question' && card.kind !== 'check') continue;
       const item = resolveCardToItem(card);
       if (item) dueItems.add(item.key);
     }
@@ -119,6 +114,7 @@ export default function HomeView({
     if (dueItems.size === 0) {
       const now = Date.now();
       for (const card of allCards) {
+        if (card.kind !== 'question' && card.kind !== 'check') continue;
         const dueMs = Date.parse(card.due);
         if (!Number.isFinite(dueMs) || dueMs <= now) continue;
         if (!resolveCardToItem(card)) continue;
@@ -127,12 +123,12 @@ export default function HomeView({
     }
 
     setStats({
+      total: OFFICIAL_QUESTIONS.length,
       practiced,
       accuracy: attemptsTotal > 0 ? Math.round((attemptsCorrect / attemptsTotal) * 100) : null,
       dueCount: dueItems.size,
       nextDue,
       wrongCount: wrongIds.filter((id) => officialIds.has(id)).length,
-      vocabCount,
     });
   }, []);
 
@@ -158,29 +154,53 @@ export default function HomeView({
   ];
 
   const canStart = filteredCount > 0;
+  const progressPct = totalQuestions > 0 ? Math.round((stats.practiced / totalQuestions) * 100) : 0;
 
   return (
     <div className="quiz-page" ref={rootRef}>
       <header className="quiz-head">
+        <span className="quiz-eyebrow mono">整備マニュアル · 過去問演習</span>
         <h1 className="quiz-title">刷题</h1>
-        <p className="quiz-subtitle muted">答完即出双语解析，错题和生词自动归档。</p>
+        <p className="quiz-subtitle muted">答完即出双语解析，错题自动归档并进入复习曲线。</p>
       </header>
 
-      <section className="card quiz-stats" aria-label="学习统计">
+      <section className="card quiz-stats" aria-label="题库统计">
         <div className="quiz-stats-main">
           <div className="quiz-stat">
-            <span className="quiz-stat-label">已练题数</span>
+            <span className="quiz-stat-label">题库</span>
+            <span className="quiz-stat-value mono">
+              {stats.total}
+              <span className="quiz-stat-den">题</span>
+            </span>
+            <span className="quiz-stat-foot mono">
+              ○× {counts.ox} · 4択 {counts.choice}
+            </span>
+          </div>
+          <div className="quiz-stat">
+            <span className="quiz-stat-label">已完成</span>
             <span className="quiz-stat-value mono">
               {stats.practiced}
               <span className="quiz-stat-den">/{totalQuestions}</span>
             </span>
+            <span className="quiz-stat-foot mono">{progressPct}%</span>
           </div>
           <div className="quiz-stat">
             <span className="quiz-stat-label">正确率</span>
             <span className="quiz-stat-value mono">
               {stats.accuracy === null ? '—' : `${stats.accuracy}%`}
             </span>
+            <span className="quiz-stat-foot mono">累计作答</span>
           </div>
+        </div>
+        <div
+          className="bar quiz-stats-bar"
+          role="progressbar"
+          aria-valuemin={0}
+          aria-valuemax={totalQuestions}
+          aria-valuenow={stats.practiced}
+          aria-label="题库完成进度"
+        >
+          <span style={{ width: `${progressPct}%` }} />
         </div>
         <div className="quiz-stats-sub">
           <div className="quiz-stat-sub">
@@ -190,10 +210,6 @@ export default function HomeView({
           <div className="quiz-stat-sub">
             <span className="quiz-stat-sub-value mono red">{stats.wrongCount}</span>
             <span className="quiz-stat-sub-label">错题</span>
-          </div>
-          <div className="quiz-stat-sub">
-            <span className="quiz-stat-sub-value mono cyan">{stats.vocabCount}</span>
-            <span className="quiz-stat-sub-label">生词</span>
           </div>
         </div>
       </section>
@@ -298,21 +314,6 @@ export default function HomeView({
             </span>
           </span>
           <span className="quiz-entry-desc muted">最近一次答错的题；重做答对后自动移出。</span>
-        </span>
-        <span className="quiz-link-chevron" aria-hidden="true">
-          ›
-        </span>
-      </button>
-
-      <button type="button" className="card quiz-link-card" onClick={onOpenVocab}>
-        <span className="quiz-link-main">
-          <span className="quiz-entry-head">
-            <span className="quiz-entry-title">生词本</span>
-            <span className={`chip quiz-entry-chip ${stats.vocabCount > 0 ? 'chip-cyan' : ''}`}>
-              {stats.vocabCount} 词
-            </span>
-          </span>
-          <span className="quiz-entry-desc muted">解析里点开的生词，可在这里集中查看。</span>
         </span>
         <span className="quiz-link-chevron" aria-hidden="true">
           ›
