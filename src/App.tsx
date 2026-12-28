@@ -4,6 +4,7 @@ import ReadingPage, { type ReadingNavigation } from './features/reading/ReadingP
 import QuizPage from './features/quiz/QuizPage';
 import { SettingsSheet } from './components/SettingsSheet';
 import { initStorage, type StorageInfo } from './lib/db';
+import { initSync } from './lib/sync';
 import { SettingsProvider } from './lib/settings';
 
 type Tab = 'garage' | 'reading' | 'quiz';
@@ -77,6 +78,8 @@ function AppInner() {
     initStorage()
       .then((info) => {
         if (!cancelled) setStorage(info);
+        // 存储初始化完成后再启动云同步（未配置时为空操作；幂等）
+        initSync();
       })
       .catch(() => undefined);
     return () => {

@@ -11,6 +11,17 @@ import {
   runStorageSelfTest,
   type StorageInfo,
 } from '../lib/db';
+import {
+  DEFAULT_SYNC_URL,
+  disconnectSync,
+  getSyncConfig,
+  getSyncStatus,
+  saveSyncConfig,
+  subscribeSyncStatus,
+  syncNow,
+  type SyncConfig,
+  type SyncStatus,
+} from '../lib/sync';
 import { useSettings } from '../lib/settings';
 
 interface SettingsSheetProps {
@@ -31,12 +42,35 @@ function todayStamp(): string {
   return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}`;
 }
 
+/** 相对时间：刚刚 / x 分钟前 / x 小时前 / x 天前 / 日期。 */
+function formatRelativeTime(iso: string | null, now: number = Date.now()): string {
+  if (!iso) return '从未';
+  const t = Date.parse(iso);
+  if (Number.isNaN(t)) return '未知时间';
+  const diff = now - t;
+  if (diff < 60_000) return '刚刚';
+  const minutes = Math.floor(diff / 60_000);
+  if (minutes < 60) return `${minutes} 分钟前`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} 小时前`;
+  const days = Math.floor(hours / 24);
+  if (days < 7) return `${days} 天前`;
+  return new Date(t).toLocaleDateString();
+}
+
 export function SettingsSheet({ open, onClose, storage }: SettingsSheetProps) {
   const { settings, updateSettings } = useSettings();
   const [message, setMessage] = useState('');
   const [importText, setImportText] = useState('');
   const [showPaste, setShowPaste] = useState(false);
   const [selfTest, setSelfTest] = useState<string>('');
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>(() => getSyncStatus());
+  const [syncConfig, setSyncConfig] = useState<SyncConfig>(() => getSyncConfig());
+  const [syncUrl, setSyncUrl] = useState(() => getSyncConfig().url);
+  const [syncToken, setSyncToken] = useState(() => getSyncConfig().token);
+  const [syncEnabledDraft, setSyncEnabledDraft] = useState(() => getSyncConfig().enabled);
+  const [syncBusy, setSyncBusy] = useState(false);
+  const [, setClockTick] = useState(0);
   const fileRef = useRef<HTMLInputElement>(null);
   const toastTimer = useRef<number | null>(null);
 
@@ -45,7 +79,24 @@ export function SettingsSheet({ open, onClose, storage }: SettingsSheetProps) {
       setShowPaste(false);
       setImportText('');
       setSelfTest('');
+      return;
     }
+    // 打开面板时从本机配置重新载入云同步表单
+    const config = getSyncConfig();
+    setSyncConfig(config);
+    setSyncUrl(config.url);
+    setSyncToken(config.token);
+    setSyncEnabledDraft(config.enabled);
+    setSyncStatus(getSyncStatus());
+  }, [open]);
+
+  useEffect(() => subscribeSyncStatus(setSyncStatus), []);
+
+  // 面板打开时每 30 秒刷新一次「x 分钟前」的显示
+  useEffect(() => {
+    if (!open) return undefined;
+    const timer = window.setInterval(() => setClockTick((n) => n + 1), 30_000);
+    return () => window.clearInterval(timer);
   }, [open]);
 
   useEffect(() => {
@@ -128,6 +179,87 @@ export function SettingsSheet({ open, onClose, storage }: SettingsSheetProps) {
     if (!window.confirm('确定清空全部进度、笔记和设置吗？此操作不可撤销。')) return;
     await resetAll();
     window.location.reload();
+  };
+
+  /* ---------------------------- 云同步 ---------------------------- */
+
+  const trimmedTokenDraft = syncToken.trim();
+  const effectiveSyncEnabled = syncEnabledDraft && trimmedTokenDraft !== '';
+  const syncConfigured = syncConfig.enabled && syncConfig.token !== '';
+  const syncRunning = syncBusy || syncStatus.state === 'syncing';
+
+  let syncStatusText = '未配置';
+  let syncStatusTone: 'muted' | 'ok' | 'error' = 'muted';
+  if (syncConfigured) {
+    if (syncStatus.state === 'error') {
+      syncStatusText = `出错：${syncStatus.lastError ?? '未知错误'}`;
+      syncStatusTone = 'error';
+    } else if (syncRunning) {
+      syncStatusText = '同步中…';
+    } else if (syncStatus.lastSyncAt) {
+      syncStatusText = `已同步 · 上次：${formatRelativeTime(syncStatus.lastSyncAt)}`;
+      syncStatusTone = 'ok';
+    } else {
+      syncStatusText = '尚未同步';
+    }
+  }
+
+  const syncBadge = !syncConfigured
+    ? { label: '未启用', cls: '' }
+    : syncStatus.state === 'error'
+      ? { label: '出错', cls: 'badge-amber' }
+      : syncStatus.state === 'ok'
+        ? { label: '已连接', cls: 'badge-green' }
+        : syncStatus.state === 'syncing'
+          ? { label: '同步中', cls: 'badge-cyan' }
+          : { label: '待同步', cls: '' };
+
+  const handleSaveSync = async () => {
+    if (syncRunning) return;
+    const saved = saveSyncConfig({
+      url: syncUrl.trim() || DEFAULT_SYNC_URL,
+      token: trimmedTokenDraft,
+      enabled: effectiveSyncEnabled,
+    });
+    setSyncConfig(saved);
+    setSyncUrl(saved.url);
+    setSyncToken(saved.token);
+    setSyncEnabledDraft(saved.enabled);
+    if (!saved.enabled) {
+      toast('已保存云同步配置（未启用）');
+      return;
+    }
+    setSyncBusy(true);
+    try {
+      const result = await syncNow();
+      if (result.state === 'ok') toast('云同步成功');
+      else if (result.state === 'error') toast(`同步失败：${result.lastError ?? '未知错误'}`);
+      else toast('云同步未启用');
+    } finally {
+      setSyncBusy(false);
+    }
+  };
+
+  const handleSyncNow = async () => {
+    if (syncRunning) return;
+    setSyncBusy(true);
+    try {
+      const result = await syncNow();
+      if (result.state === 'ok') toast('云同步成功');
+      else if (result.state === 'error') toast(`同步失败：${result.lastError ?? '未知错误'}`);
+      else toast('云同步未启用（请先填写令牌并开启）');
+    } finally {
+      setSyncBusy(false);
+    }
+  };
+
+  const handleDisconnectSync = () => {
+    const saved = disconnectSync();
+    setSyncConfig(saved);
+    setSyncUrl(saved.url);
+    setSyncToken('');
+    setSyncEnabledDraft(false);
+    toast('已断开云同步（已清除本机令牌）');
   };
 
   return (
@@ -284,8 +416,107 @@ export function SettingsSheet({ open, onClose, storage }: SettingsSheetProps) {
             </div>
           </div>
 
+          <div className="section-title">云同步（Cloudflare）</div>
+          <div className="card">
+            <div className="setting-row">
+              <div>
+                <div className="setting-label">同步状态</div>
+                <div
+                  className="setting-desc"
+                  role="status"
+                  style={{
+                    color:
+                      syncStatusTone === 'error'
+                        ? 'var(--red)'
+                        : syncStatusTone === 'ok'
+                          ? 'var(--green)'
+                          : undefined,
+                    wordBreak: 'break-word',
+                  }}
+                >
+                  {syncStatusText}
+                </div>
+              </div>
+              <span className={`badge ${syncBadge.cls}`}>{syncBadge.label}</span>
+            </div>
+            <div className="setting-row sync-fields-row">
+              <div className="sync-form">
+                <label className="sync-field">
+                  <span className="sync-field-label">服务器地址</span>
+                  <input
+                    type="url"
+                    className="input"
+                    value={syncUrl}
+                    placeholder={DEFAULT_SYNC_URL}
+                    autoComplete="off"
+                    spellCheck={false}
+                    onChange={(event) => setSyncUrl(event.target.value)}
+                    aria-label="云同步服务器地址"
+                  />
+                </label>
+                <label className="sync-field">
+                  <span className="sync-field-label">令牌</span>
+                  <input
+                    type="password"
+                    className="input"
+                    value={syncToken}
+                    placeholder="粘贴 SYNC_TOKEN（只保存在本机浏览器）"
+                    autoComplete="off"
+                    spellCheck={false}
+                    onChange={(event) => setSyncToken(event.target.value)}
+                    aria-label="云同步令牌"
+                  />
+                </label>
+              </div>
+            </div>
+            <div className="setting-row">
+              <div>
+                <div className="setting-label">启用云同步</div>
+                <div className="setting-desc">需先填写令牌；点击「保存并同步」后生效</div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={effectiveSyncEnabled}
+                aria-label="启用云同步开关"
+                className="switch"
+                disabled={trimmedTokenDraft === ''}
+                onClick={() => setSyncEnabledDraft(!effectiveSyncEnabled)}
+              />
+            </div>
+            <div className="sync-actions">
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                disabled={syncRunning}
+                onClick={() => void handleSaveSync()}
+              >
+                保存并同步
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={!syncConfigured || syncRunning}
+                onClick={() => void handleSyncNow()}
+              >
+                立即同步
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                disabled={!syncConfig.enabled && !syncConfig.token}
+                onClick={handleDisconnectSync}
+              >
+                断开
+              </button>
+            </div>
+            <p className="setting-desc" style={{ marginTop: 10 }}>
+              令牌只保存在本机浏览器，不会进入源码；设置→云同步，每台设备填一次。
+            </p>
+          </div>
+
           <p className="setting-desc" style={{ marginTop: 14, textAlign: 'center' }}>
-            整備スタディ 3D v0.1 · 完全本地运行，不联网、无账号
+            整備スタディ 3D v0.1 · 本地优先 · 可选 Cloudflare 云同步
             <br />
             资料来源：JASPA 特定技能 自動車整備 官方例題 / JICA 3級 過去問
           </p>

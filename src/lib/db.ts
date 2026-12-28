@@ -300,6 +300,19 @@ async function createBackend(): Promise<Backend> {
   }
 }
 
+/** 本地数据写入后的变更事件名；云同步监听它来安排推送。 */
+export const DATA_CHANGED_EVENT = 'seibi-data-changed';
+
+/** 广播「本地学习数据已变更」（供云同步防抖推送用；不改变任何数据）。 */
+export function notifyDataChanged(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.dispatchEvent(new CustomEvent(DATA_CHANGED_EVENT));
+  } catch {
+    // 极端环境不支持 CustomEvent 时忽略
+  }
+}
+
 async function getBackend(): Promise<Backend> {
   if (!backendPromise) {
     backendPromise = createBackend().then((backend) => {
@@ -394,6 +407,7 @@ export async function getSrsCard(kind: SrsKind, itemId: string): Promise<SrsCard
 
 export async function saveSrsCard(card: SrsCard): Promise<void> {
   await (await getBackend()).put('srs', card);
+  notifyDataChanged();
 }
 
 /** 按评价更新一张卡并返回新卡。 */
@@ -432,6 +446,7 @@ export async function addAttempt(input: {
     ...input,
   };
   await (await getBackend()).put('attempts', record);
+  notifyDataChanged();
   return record;
 }
 
@@ -503,6 +518,7 @@ export async function patchUnitProgress(
     updatedAt: new Date().toISOString(),
   };
   await (await getBackend()).put('units', next);
+  notifyDataChanged();
   return next;
 }
 
@@ -565,10 +581,12 @@ export async function getVocab(): Promise<VocabEntry[]> {
 export async function addVocab(item: VocabItem): Promise<void> {
   const entry: VocabEntry = { ...item, addedAt: new Date().toISOString() };
   await (await getBackend()).put('vocab', entry);
+  notifyDataChanged();
 }
 
 export async function removeVocab(term: string): Promise<void> {
   await (await getBackend()).del('vocab', term);
+  notifyDataChanged();
 }
 
 /* ------------------------------------------------------------------ */
@@ -583,6 +601,7 @@ export async function getFeynmanNote(unitId: string): Promise<string> {
 export async function saveFeynmanNote(unitId: string, text: string): Promise<void> {
   const record: FeynmanNote = { unitId, text, updatedAt: new Date().toISOString() };
   await (await getBackend()).put('notes', record);
+  notifyDataChanged();
 }
 
 /* ------------------------------------------------------------------ */
@@ -650,6 +669,24 @@ export async function importBackup(raw: unknown): Promise<void> {
   for (const item of units) await backend.put('units', item);
   for (const item of vocab) await backend.put('vocab', item);
   for (const item of notes) await backend.put('notes', item);
+  notifyDataChanged();
+}
+
+/**
+ * 云同步专用：把合并后的记录逐条写回本地。
+ * 只 put，不清空任何 store，也不碰 settings store（保留 last-reading 与闪卡当日计数）。
+ * 不广播 data-changed（避免同步写入再次触发推送）。
+ */
+export async function applyMergedSync(
+  data: Pick<BackupData, 'srs' | 'attempts' | 'units' | 'vocab' | 'notes'>,
+): Promise<void> {
+  const backend = await getBackend();
+  const list = <T>(value: T[] | undefined): T[] => (Array.isArray(value) ? value : []);
+  for (const item of list(data.srs)) await backend.put('srs', item);
+  for (const item of list(data.attempts)) await backend.put('attempts', item);
+  for (const item of list(data.units)) await backend.put('units', item);
+  for (const item of list(data.vocab)) await backend.put('vocab', item);
+  for (const item of list(data.notes)) await backend.put('notes', item);
 }
 
 export async function resetAll(): Promise<void> {
@@ -695,6 +732,7 @@ export async function saveFlashcardsDailyLog(log: FlashcardsDailyLog): Promise<v
   try {
     const backend = await getBackend();
     await backend.put('settings', { key: 'flashcards', date: log.date, newDone: log.newDone });
+    notifyDataChanged();
   } catch (err) {
     console.warn('[flashcards] 保存每日计数失败', err);
   }

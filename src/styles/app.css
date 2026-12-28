@@ -622,3 +622,32 @@
     max-width: none;
   }
 }
+
+/* 设置面板：云同步区块 */
+.sync-fields-row {
+  display: block;
+}
+.sync-form {
+  display: grid;
+  gap: 10px;
+}
+.sync-field {
+  display: grid;
+  gap: 4px;
+}
+.sync-field-label {
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  font-weight: 600;
+}
+.sync-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-soft);
+}
+.switch:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
