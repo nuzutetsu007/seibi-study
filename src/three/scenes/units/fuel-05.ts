@@ -8,33 +8,23 @@
  *  - 出力はトルクと回転数の積におよそ比例する
  *  - 直列4気筒の点火順序は 1-3-4-2 など
  */
-import * as THREE from 'three';
 import {
   PALETTE,
-  createBoxMesh,
   createGauge,
   createGlowMaterial,
   createMaterials,
   createPlate,
-  createPlatform,
   createTorusMesh,
   defineScene,
   disposeMaterials,
   disposeObject,
-  setPartId,
+  lerp,
+  loadScultaModel,
   type SceneDefinition,
   type SceneInstance,
   type SceneParams,
 } from '../../kit';
-import {
-  clamp,
-  clamp01,
-  createEngineBlock,
-  createFlash,
-  createSparkPlug,
-  num,
-  type FlashHandle,
-} from './fuel-b';
+import { clamp, clamp01, createFlash, num, type FlashHandle } from './fuel-b';
 
 /** 直列4気筒の点火順序 1-3-4-2 → 各気筒（左から 1,2,3,4）の着火位相 */
 const FIRE_OFFSET = [0, 0.75, 0.25, 0.5];
@@ -213,62 +203,67 @@ const scene: SceneDefinition = defineScene({
     },
   ],
 
-  build(): SceneInstance {
+  async build(ctx): Promise<SceneInstance> {
     const mats = createMaterials();
-    const root = new THREE.Group();
-    root.name = 'fuel-05-root';
 
-    root.add(createPlatform({ width: 7.2, depth: 3.8 }));
-
-    /* ---------------- 直列4気筒エンジン（剖面） ---------------- */
+    /* ---------------- Sculta モデル：直列4気筒ブロック + スパーク・プラグ ---------------- */
     const ENGINE_X = 0.1;
     const ENGINE_Y = 0.42;
     const ENGINE_Z = -0.35;
 
-    const block = createEngineBlock(mats, {
-      cylinders: 4,
-      bore: 0.2,
-      height: 0.5,
-      stroke: 0.16,
-      spacing: 0.5,
-      crankcaseHeight: 0.22,
-      name: 'f05-engine',
+    const model = await loadScultaModel('fuel-05', {
+      mats,
+      rootName: 'fuel-05-root',
+      bindings: {
+        f05_engine: { partId: 'f05-chamber', pivot: [ENGINE_X, ENGINE_Y, ENGINE_Z] },
+        crank_pulley: { partId: 'f05-crank', pivot: [-1.09, 0.541, ENGINE_Z] },
+        piston_0: { partId: 'f05-chamber', pivot: [-0.65, 0.83, ENGINE_Z] },
+        piston_1: { partId: 'f05-chamber', pivot: [-0.15, 0.83, ENGINE_Z] },
+        piston_2: { partId: 'f05-chamber', pivot: [0.35, 0.83, ENGINE_Z] },
+        piston_3: { partId: 'f05-chamber', pivot: [0.85, 0.83, ENGINE_Z] },
+      },
+      hotspots: ctx.hotspots,
     });
-    block.group.position.set(ENGINE_X, ENGINE_Y, ENGINE_Z);
-    root.add(block.group);
+    const root = model.root;
 
-    const engineStand = createBoxMesh([2.2, ENGINE_Y, 0.56], mats.steelDark, {
-      position: [ENGINE_X, ENGINE_Y / 2, ENGINE_Z],
-      name: 'f05-engine-stand',
-    });
-    setPartId(engineStand, 'f05-chamber');
-    root.add(engineStand);
+    const engineGroup = model.find('f05_engine');
+    const pistons = [model.find('piston_0'), model.find('piston_1'), model.find('piston_2'), model.find('piston_3')];
+    const CYL_X = [-0.65, -0.15, 0.35, 0.85];
+    const CYL_BASE_Y = ENGINE_Y + 0.22; // 曲轴箱上面 = シリンダ基準高さ
+    const CYL_HEIGHT = 0.5;
+    const CYL_CLEARANCE = 0.09;
+    const CYL_STROKE = 0.16;
+    const PISTON_H = 0.12;
+    const HEAD_TOP_Y = ENGINE_Y + 0.78; // 缸盖顶面
+    const PLUG_TIP_Y = -0.128;
 
-    setPartId(block.crankcase, 'f05-chamber');
-    for (const cyl of block.cylinders) setPartId(cyl.parts, 'f05-chamber');
-    if (block.crank) setPartId(block.crank, 'f05-crank');
-
-    /* ---------------- スパーク・プラグ + 火花 ---------------- */
-    const headTopY = ENGINE_Y + block.topY;
+    /* ---------------- スパーク・フレーム（動的発光 → three.js） ---------------- */
     const sparks: FlashHandle[] = [];
-    for (let i = 0; i < block.cylinders.length; i += 1) {
-      const x = ENGINE_X + block.cylinderX(i);
-      const plug = createSparkPlug(mats);
-      plug.group.position.set(x, headTopY, ENGINE_Z);
-      setPartId(plug.group, 'f05-plug');
-      root.add(plug.group);
-
+    const flames: FlashHandle[] = [];
+    for (let i = 0; i < CYL_X.length; i += 1) {
+      const x = CYL_X[i];
       const spark = createFlash({
         color: PALETTE.spark,
         intensity: 2.4,
         radius: 0.062,
         opacity: 0.95,
-        position: [x, headTopY + plug.tip.y, ENGINE_Z],
+        position: [x, HEAD_TOP_Y + PLUG_TIP_Y, ENGINE_Z],
         segments: 10,
         name: `f05-spark-${i}`,
       });
       root.add(spark.mesh);
       sparks.push(spark);
+
+      const flame = createFlash({
+        color: PALETTE.hot,
+        radius: 0.2 * 0.62,
+        intensity: 1.25,
+        opacity: 0.9,
+        name: `f05-flame-${i}`,
+      });
+      flame.mesh.position.set(x, CYL_BASE_Y + 0.3, ENGINE_Z);
+      root.add(flame.mesh);
+      flames.push(flame);
     }
 
     /* ---------------- ノッキングの圧力波リング ---------------- */
@@ -277,7 +272,7 @@ const scene: SceneDefinition = defineScene({
       radialSegments: 8,
       tubularSegments: 28,
       rotation: [Math.PI / 2, 0, 0],
-      position: [ENGINE_X + block.cylinderX(0), 1.09, ENGINE_Z],
+      position: [CYL_X[0], 1.09, ENGINE_Z],
       name: 'f05-knock-ring',
     });
     knockRing.visible = false;
@@ -365,12 +360,21 @@ const scene: SceneDefinition = defineScene({
       cycle = (cycle + step * (0.28 + (rpm / 6000) * 0.9)) % 1;
       const advance = timing / 720; // 進角（1 cycle = 720°）
 
-      for (let i = 0; i < block.cylinders.length; i += 1) {
-        const cyl = block.cylinders[i];
+      // ノッキング振動（ブロックとピストンで同じ揺れを与える）
+      const shakeX = knock * 0.006 * Math.sin(elapsed * 47);
+      const shakeY = knock * 0.013 * Math.sin(elapsed * 58);
+
+      for (let i = 0; i < pistons.length; i += 1) {
         let u = cycle - FIRE_OFFSET[i % FIRE_OFFSET.length];
         u -= Math.floor(u);
         // u = 0 が上死点（着火）→ 4 ストローク
-        cyl.setStroke(0.5 + 0.5 * Math.cos(2 * Math.PI * u));
+        const strokeT = 0.5 + 0.5 * Math.cos(2 * Math.PI * u);
+        const crownY = lerp(
+          CYL_HEIGHT - CYL_CLEARANCE - CYL_STROKE,
+          CYL_HEIGHT - CYL_CLEARANCE,
+          clamp01(strokeT),
+        );
+        pistons[i].position.set(CYL_X[i] + shakeX, CYL_BASE_Y + crownY - PISTON_H / 2 + shakeY, ENGINE_Z);
 
         // 点火は上死点の advance 前に起きる → 点火からの経過
         let since = u + advance;
@@ -385,27 +389,26 @@ const scene: SceneDefinition = defineScene({
           flameT = grow * (1 - clamp01((since - 0.12) / 0.18));
         }
         const flicker = 1 - knock * 0.55 * (0.5 + 0.5 * Math.sin(elapsed * 52 + i * 1.9));
-        cyl.setFlame(flameT * flicker);
-        if (cyl.flame) {
-          const fm = cyl.flame.material;
-          if (knock > 0.12 && flameT > 0.02) {
-            fm.color.setHex(KNOCK_COLOR);
-            fm.emissive.setHex(KNOCK_COLOR);
-            cyl.flame.mesh.position.x += knock * 0.014 * Math.sin(elapsed * 62 + i * 2.1);
-          } else {
-            fm.color.setHex(PALETTE.hot);
-            fm.emissive.setHex(PALETTE.hot);
-          }
+        const burn = flameT * flicker;
+        const flame = flames[i];
+        flame.mesh.position.set(
+          CYL_X[i] + (knock > 0.12 && flameT > 0.02 ? knock * 0.014 * Math.sin(elapsed * 62 + i * 2.1) : 0),
+          CYL_BASE_Y + (crownY + CYL_HEIGHT) / 2,
+          ENGINE_Z,
+        );
+        flame.set(burn);
+        if (knock > 0.12 && flameT > 0.02) {
+          flame.material.color.setHex(KNOCK_COLOR);
+          flame.material.emissive.setHex(KNOCK_COLOR);
+        } else {
+          flame.material.color.setHex(PALETTE.hot);
+          flame.material.emissive.setHex(PALETTE.hot);
         }
       }
 
       // ノッキングでエンジンが振動する
-      block.group.position.set(
-        ENGINE_X + knock * 0.006 * Math.sin(elapsed * 47),
-        ENGINE_Y + knock * 0.013 * Math.sin(elapsed * 58),
-        ENGINE_Z,
-      );
-      block.group.rotation.z = knock * 0.008 * Math.sin(elapsed * 43);
+      engineGroup.position.set(ENGINE_X + shakeX, ENGINE_Y + shakeY, ENGINE_Z);
+      engineGroup.rotation.z = knock * 0.008 * Math.sin(elapsed * 43);
 
       knockRing.visible = knock > 0.06;
       if (knockRing.visible) {
@@ -458,6 +461,9 @@ const scene: SceneDefinition = defineScene({
       root,
       update,
       dispose(): void {
+        for (const s of sparks) s.material.dispose();
+        for (const f of flames) f.material.dispose();
+        knockRingMat.dispose();
         torqueGauge.dispose();
         powerGauge.dispose();
         timingGauge.dispose();

@@ -27,3 +27,5 @@ export * from './gauge';
 export * from './plate';
 export * from './explode';
 export * from './prefabs';
+
+export * from './sculta';

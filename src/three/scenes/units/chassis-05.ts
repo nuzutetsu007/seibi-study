@@ -8,26 +8,20 @@
  */
 import * as THREE from 'three';
 import {
-  createBoxMesh,
-  createContainer,
-  createCylinderMesh,
-  createGear,
+  createCurve,
+  createFlow,
   createMaterials,
-  createMotor,
-  createPipe,
   createPlate,
-  createPlatform,
-  createTorusMesh,
   defineScene,
   disposeMaterials,
   disposeObject,
-  setPartId,
+  loadScultaModel,
   type SceneDefinition,
   type SceneInstance,
   type SceneParams,
   type Vec3Tuple,
 } from '../../kit';
-import { createChassisFrame, createDetailedWheel, createRod, setRod } from './chassis-b';
+import { setRod } from './chassis-b/rods';
 
 /* ---------------- 几何常量（车头 +X，车宽 Z，左 = −Z） ---------------- */
 const WHEEL_R = 0.34;
@@ -220,268 +214,90 @@ const scene: SceneDefinition = defineScene({
     },
   ],
 
-  build(): SceneInstance {
+  async build(ctx): Promise<SceneInstance> {
     const mats = createMaterials();
-    const root = new THREE.Group();
-    root.name = 'chassis-05-root';
 
-    root.add(createPlatform({ width: 5.4, depth: 3.6 }));
-
-    /* ---------------- 车架 ---------------- */
-    const frame = createChassisFrame({
-      length: 2.3,
-      width: 0.86,
-      height: 0.62,
-      crossMembers: 3,
-      mats,
-    });
-    frame.position.set(0.05, 0, 0);
-    root.add(frame);
-
-    /* ---------------- ラック（左右に動く歯車付きの棒） + ハウジング ---------------- */
-    root.add(
-      createBoxMesh([0.14, 0.16, 0.34], mats.castIron, {
-        position: [RACK_X, RACK_Y, 0],
-        name: 'rack-housing',
-      }),
-    );
-    for (const s of [-1, 1]) {
-      root.add(
-        createBoxMesh([0.1, 0.24, 0.05], mats.steelDark, {
-          position: [RACK_X, 0.53, s * 0.18],
-          name: 'rack-bracket',
-        }),
-      );
-    }
-    const rackGroup = new THREE.Group();
-    rackGroup.name = 'rack';
-    rackGroup.position.set(RACK_X, RACK_Y, 0);
-    rackGroup.add(createBoxMesh([0.07, 0.07, RACK_LEN], mats.steelDark, { name: 'rack-bar' }));
-    for (let i = 0; i < 12; i++) {
-      rackGroup.add(
-        createBoxMesh([0.075, 0.018, 0.04], mats.steel, {
-          position: [0, 0.044, -0.44 + (i * 0.88) / 11],
-          name: 'rack-tooth',
-        }),
-      );
-    }
-    setPartId(rackGroup, 'rack');
-    root.add(rackGroup);
-
-    /* ---------------- ピニオン（軸は Y、歯車軸 Z を回して向きを合わせる） ---------------- */
-    const pinion = createGear({
-      teeth: 10,
-      outerRadius: PINION_R,
-      thickness: 0.055,
-      toothDepth: 0.02,
-      holeRadius: 0.016,
-      material: mats.steel,
-    });
-    pinion.name = 'pinion';
-    pinion.position.set(RACK_X, 0.526, 0);
-    pinion.rotation.x = -Math.PI / 2;
-    setPartId(pinion, 'pinion');
-    root.add(pinion);
-
-    /* ---------------- ステアリング・ホイール ---------------- */
+    /* ---------------- ステアリング・ホイール / シャフトの姿勢（元の three 階層と同じ合成） ---------------- */
     const swCenter = new THREE.Vector3(-0.98, 1.05, -0.42);
-    const swTilt = new THREE.Group();
-    swTilt.name = 'steering-wheel-tilt';
-    swTilt.position.copy(swCenter);
-    swTilt.rotation.z = 0.34;
-    const swAlign = new THREE.Group();
-    swAlign.rotation.y = -Math.PI / 2; // リング面の法線を −X（運転席側）へ
-    const swSpin = new THREE.Group();
-    swSpin.name = 'steering-wheel-spin';
-    swSpin.add(
-      createTorusMesh(0.19, 0.022, mats.plastic, {
-        radialSegments: 8,
-        tubularSegments: 24,
-        name: 'sw-ring',
-      }),
-    );
-    for (let i = 0; i < 3; i++) {
-      const a = (i * Math.PI * 2) / 3;
-      swSpin.add(
-        createBoxMesh([0.17, 0.035, 0.02], mats.plastic, {
-          position: [Math.cos(a) * 0.09, Math.sin(a) * 0.09, 0],
-          rotation: [0, 0, a],
-          name: 'sw-spoke',
-        }),
-      );
-    }
-    swSpin.add(
-      createCylinderMesh(0.045, 0.045, 0.06, mats.steelDark, {
-        rotation: [Math.PI / 2, 0, 0],
-        radialSegments: 12,
-        name: 'sw-hub',
-      }),
-    );
-    setPartId(swSpin, 'steering-wheel');
-    swAlign.add(swSpin);
-    swTilt.add(swAlign);
-    root.add(swTilt);
-
-    /* ---------------- ステアリング・シャフト（ワイパー付きで回転がわかる） ---------------- */
     const shaftEnd = new THREE.Vector3(RACK_X, 0.575, 0);
     const shaftVec = shaftEnd.clone().sub(swCenter);
-    const shaftLen = shaftVec.length();
-    const shaftAlign = new THREE.Group();
-    shaftAlign.name = 'steering-shaft-align';
-    shaftAlign.position.copy(swCenter).addScaledVector(shaftVec, 0.5);
-    shaftAlign.quaternion.setFromUnitVectors(
+    const shaftMid = swCenter.clone().addScaledVector(shaftVec, 0.5);
+    const qTilt = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, 0.34));
+    const qAlignWheel = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, -Math.PI / 2, 0));
+    const qAlignShaft = new THREE.Quaternion().setFromUnitVectors(
       new THREE.Vector3(0, 1, 0),
       shaftVec.clone().normalize(),
     );
-    const shaftSpin = new THREE.Group();
-    shaftSpin.add(
-      createCylinderMesh(0.024, 0.024, shaftLen, mats.steel, {
-        radialSegments: 10,
-        name: 'shaft-tube',
-      }),
-    );
-    for (const y of [0.22, -0.22]) {
-      shaftSpin.add(
-        createBoxMesh([0.075, 0.03, 0.03], mats.steelDark, {
-          position: [0.02, y, 0],
-          name: 'shaft-key',
-        }),
-      );
-    }
-    shaftAlign.add(shaftSpin);
-    setPartId(shaftAlign, 'steering-shaft');
-    root.add(shaftAlign);
-    root.add(
-      createCylinderMesh(0.035, 0.035, 0.07, mats.steelDark, {
-        rotation: [Math.PI / 2, 0, 0],
-        position: [RACK_X, 0.582, 0],
-        radialSegments: 10,
-        name: 'joint',
-      }),
-    );
+    const qSpin = new THREE.Quaternion();
+    const Z_AXIS = new THREE.Vector3(0, 0, 1);
+    const Y_AXIS = new THREE.Vector3(0, 1, 0);
 
-    /* ---------------- 左右のかじ取り車輪 + ナックルアーム + タイロッド ---------------- */
-    const sides = [-1, 1];
-    const wheelPivots: THREE.Group[] = [];
-    const tieRods: THREE.Mesh[] = [];
-    for (const s of sides) {
-      const pivot = new THREE.Group();
-      pivot.name = `steer-knuckle-${s > 0 ? 'r' : 'l'}`;
-      pivot.position.set(AXLE_X, WHEEL_R, s * TRACK);
-      const wheel = createDetailedWheel({
-        radius: WHEEL_R,
-        width: WHEEL_W,
-        mats,
-        treadBlocks: 12,
-        rimSpokes: 5,
-        section: false,
-        wear: false,
-        balanceWeight: false,
-        partIds: {
-          tire: 'road-wheel',
-          tread: 'road-wheel',
-          sidewall: 'road-wheel',
-          wheel: 'road-wheel',
-          nut: 'road-wheel',
+    /* ---------------- ホースの流れ（粒子だけ three.js 側） ---------------- */
+    const hosePoints: Vec3Tuple[] = [
+      [-0.66, 0.9, 0.43],
+      [-0.5, 0.99, 0.44],
+      [-0.36, 0.93, 0.5],
+      [-0.2, 0.7, 0.36],
+      [RACK_X, 0.5, 0.12],
+    ];
+
+    /* ---------------- Sculta モデル ---------------- */
+    const model = await loadScultaModel('chassis-05', {
+      mats,
+      rootName: 'chassis-05-root',
+      bindings: {
+        rack: { partId: 'rack', pivot: [RACK_X, RACK_Y, 0] },
+        pinion: { partId: 'pinion', pivot: [RACK_X, 0.526, 0] },
+        steering_wheel: {
+          partId: 'steering-wheel',
+          pivot: [swCenter.x, swCenter.y, swCenter.z],
         },
-      });
-      pivot.add(wheel.group);
-      pivot.add(createRod([0, 0, 0], [ARM, 0, 0], 0.022, mats.steelDark, 'knuckle-arm'));
-      setPartId(pivot, 'road-wheel');
-      root.add(pivot);
-      wheelPivots.push(pivot);
-
-      const tieRod = createRod(
-        [RACK_X, RACK_Y, s * (RACK_LEN / 2)],
-        [AXLE_X + ARM, WHEEL_R, s * TRACK],
-        0.02,
-        mats.chrome,
-        'tie-rod',
-      );
-      setPartId(tieRod, 'tie-rod');
-      root.add(tieRod);
-      tieRods.push(tieRod);
-    }
-
-    /* ---------------- 油圧式：ポンプ・プーリ・リザーバ・タンク・ホース ---------------- */
-    const pump = new THREE.Group();
-    pump.name = 'ps-pump';
-    pump.position.set(-0.36, 0.8, 0.43);
-    pump.add(
-      createCylinderMesh(0.085, 0.085, 0.08, mats.castIron, {
-        rotation: [Math.PI / 2, 0, 0],
-        radialSegments: 16,
-        name: 'pump-body',
-      }),
-    );
-    const pumpPulley = new THREE.Group();
-    pumpPulley.add(
-      createCylinderMesh(0.055, 0.055, 0.03, mats.steel, {
-        rotation: [Math.PI / 2, 0, 0],
-        radialSegments: 14,
-        position: [0, 0, 0.06],
-        name: 'pulley',
-      }),
-    );
-    pumpPulley.add(
-      createBoxMesh([0.1, 0.022, 0.016], mats.rubber, {
-        position: [0, 0, 0.08],
-        name: 'pulley-mark',
-      }),
-    );
-    pump.add(pumpPulley);
-    setPartId(pump, 'ps-pump');
-    root.add(pump);
-    root.add(
-      createBoxMesh([0.14, 0.12, 0.12], mats.steelDark, {
-        position: [-0.36, 0.68, 0.43],
-        name: 'pump-bracket',
-      }),
-    );
-
-    const reservoir = createContainer({
-      shape: 'bottle',
-      radius: 0.085,
-      height: 0.22,
-      shellMaterial: mats.plastic,
-      liquidColor: 0xf5a524,
-      level: 0.65,
+        steering_shaft: {
+          partId: 'steering-shaft',
+          pivot: [shaftMid.x, shaftMid.y, shaftMid.z],
+        },
+        wheel_l: { partId: 'road-wheel', pivot: [AXLE_X, WHEEL_R, -TRACK] },
+        wheel_r: { partId: 'road-wheel', pivot: [AXLE_X, WHEEL_R, TRACK] },
+        tie_rod_l: { partId: 'tie-rod', pivot: [0.505, 0.38, -0.625] },
+        tie_rod_r: { partId: 'tie-rod', pivot: [0.505, 0.38, 0.625] },
+        ps_pump: { partId: 'ps-pump', pivot: [-0.36, 0.8, 0.43] },
+        pump_pulley: { noPartId: true, pivot: [-0.36, 0.8, 0.43] },
+        reservoir: { partId: 'reservoir', pivot: [-0.66, 0.66, 0.43] },
+        hose_tube: { noPartId: true },
+        ps_motor: { partId: 'ps-motor', pivot: [-0.35, 0.8, 0.1] },
+        motor_shaft: { noPartId: true, pivot: [-0.35, 0.8, 0.1] },
+      },
+      hotspots: ctx.hotspots,
     });
-    reservoir.group.position.set(-0.66, 0.66, 0.43);
-    setPartId(reservoir.group, 'reservoir');
-    root.add(reservoir.group);
+    const root = model.root;
 
-    const hose = createPipe({
-      points: [
-        [-0.66, 0.9, 0.43],
-        [-0.5, 0.99, 0.44],
-        [-0.36, 0.93, 0.5],
-        [-0.2, 0.7, 0.36],
-        [RACK_X, 0.5, 0.12],
-      ],
-      radius: 0.016,
-      material: mats.plastic,
-      flow: { color: 0xf5a524, count: 12, size: 0.05, speed: 0.45 },
-      name: 'ps-hose',
-    });
-    root.add(hose.group);
+    const rackGroup = model.find('rack');
+    const pinion = model.find('pinion');
+    const swWheel = model.find('steering_wheel');
+    const swShaft = model.find('steering_shaft');
+    const wheelPivots = [model.find('wheel_l'), model.find('wheel_r')];
+    const tieRods = [model.find('tie_rod_l'), model.find('tie_rod_r')];
+    const pump = model.find('ps_pump');
+    const pumpPulley = model.find('pump_pulley');
+    const reservoir = model.find('reservoir');
+    const hoseTube = model.find('hose_tube');
+    const motorGroup = model.find('ps_motor');
+    const motorShaft = model.find('motor_shaft');
 
-    /* ---------------- 電動式：モータ（シャフトで回転が見える） ---------------- */
-    const motorGroup = new THREE.Group();
-    motorGroup.name = 'ps-motor';
-    motorGroup.position.set(-0.35, 0.8, 0.1);
+    // モータは傾けて取り付ける（元の motorGroup.rotation）
     motorGroup.rotation.set(0, -0.36, -0.4);
-    const motor = createMotor({
-      radius: 0.06,
-      length: 0.16,
-      material: mats.darkMetal,
-      shaftMaterial: mats.chrome,
-      fins: true,
+
+    /* ---------------- ホース内の作動油（流れの粒子） ---------------- */
+    const hoseFlow = createFlow({
+      paths: [createCurve(hosePoints, false, 0.5)],
+      color: 0xf5a524,
+      count: 12,
+      size: 0.05,
+      speed: 0.45,
+      opacity: 0.9,
+      name: 'ps-hose-flow',
     });
-    motorGroup.add(motor);
-    const motorShaft = motor.getObjectByName('shaft');
-    setPartId(motorGroup, 'ps-motor');
-    root.add(motorGroup);
+    root.add(hoseFlow.group);
 
     /* ---------------- 说明板 ---------------- */
     const plateTitle = 'ステアリング装置';
@@ -498,6 +314,7 @@ const scene: SceneDefinition = defineScene({
     let pumpPhase = 0;
     let motorPhase = 0;
     let lastMode = '';
+    const sides = [-1, 1];
     const rodFrom: Vec3Tuple = [RACK_X, RACK_Y, 0];
     const rodTo: Vec3Tuple = [AXLE_X + ARM, WHEEL_R, 0];
     const update = (dt: number, elapsed: number, params: SceneParams): void => {
@@ -509,12 +326,15 @@ const scene: SceneDefinition = defineScene({
       const electric = assist === 'electric';
 
       /* ハンドル → シャフト → ピニオン → ラック → タイロッド → 車輪 */
-      swSpin.rotation.z = steeringRad;
-      shaftSpin.rotation.y = steeringRad;
+      qSpin.setFromAxisAngle(Z_AXIS, steeringRad);
+      swWheel.quaternion.copy(qTilt).multiply(qAlignWheel).multiply(qSpin);
+      qSpin.setFromAxisAngle(Y_AXIS, steeringRad);
+      swShaft.quaternion.copy(qAlignShaft).multiply(qSpin);
+
       const steerAngle = steeringRad / STEER_RATIO; // 車輪の向き（ふつうは前輪）
       const rackShift = -ARM * Math.sin(steerAngle);
       rackGroup.position.z = rackShift;
-      pinion.rotation.z = rackShift / PINION_R;
+      pinion.rotation.y = rackShift / PINION_R;
 
       const cosA = Math.cos(steerAngle);
       const sinA = Math.sin(steerAngle);
@@ -532,10 +352,11 @@ const scene: SceneDefinition = defineScene({
 
       /* パワー・ステアリングの表示切り替え */
       pump.visible = hydraulic;
-      reservoir.group.visible = hydraulic;
-      hose.group.visible = hydraulic;
+      reservoir.visible = hydraulic;
+      hoseTube.visible = hydraulic;
+      hoseFlow.group.visible = hydraulic;
       motorGroup.visible = electric;
-      hose.flow?.setVisible(hydraulic && engineOn);
+      hoseFlow.setVisible(hydraulic && engineOn);
 
       if (dt > 0) {
         if (hydraulic && engineOn) {
@@ -544,10 +365,10 @@ const scene: SceneDefinition = defineScene({
         }
         if (electric) {
           motorPhase += dt * 16;
-          if (motorShaft) motorShaft.rotation.x = motorPhase;
+          motorShaft.rotation.x = motorPhase;
         }
       }
-      if (hydraulic && engineOn) hose.flow?.update(elapsed, 1);
+      if (hydraulic && engineOn) hoseFlow.update(elapsed, 1);
 
       /* 说明板文案（只在模式变化时重绘 Canvas） */
       const mode = `${assist}|${hydraulic ? (engineOn ? 'on' : 'off') : ''}`;
@@ -573,7 +394,7 @@ const scene: SceneDefinition = defineScene({
       root,
       update,
       dispose(): void {
-        hose.flow?.dispose();
+        hoseFlow.dispose();
         plate.dispose();
         disposeMaterials(mats);
         disposeObject(root);

@@ -65,6 +65,8 @@ export interface SceneBuildContext {
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
   renderer: THREE.WebGLRenderer;
+  /** 当前场景定义的热点（供 Sculta 模型加载器自动绑定 followPart partId） */
+  hotspots?: SceneHotspot[];
 }
 
 /** 场景实例：由场景的 build() 返回，引擎负责调用 update() 和 dispose() */
@@ -84,7 +86,7 @@ export interface SceneDefinition {
   params: SceneParamDef[];
   hotspots: SceneHotspot[];
   steps: SceneStep[];
-  build(ctx: SceneBuildContext): SceneInstance;
+  build(ctx: SceneBuildContext): SceneInstance | Promise<SceneInstance>;
 }
 
 /* ------------------------------------------------------------------ */

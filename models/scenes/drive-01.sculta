@@ -1,0 +1,70 @@
+# drive-01 クラッチの構造と働き — クラッチ・アセンブリ（Sculta-Pipe）
+# 坐标约定：sculta x = three.x, sculta y = -three.z, sculta z = three.y（单位：米）
+# 動的件（three.js 側で pivot Group を回す/動かす）：
+#   flywheel / clutch_disc(摺動 +X) / pressure_plate / diaphragm_spring /
+#   release_bearing(摺動 -X) / input_shaft / clutch_pedal(rot.z)
+
+def at3(x, y, z) = (x, -z, y)
+def bx(tx, ty, tz, x, y, z) = box(tx, tz, ty, at=at3(x, y, z))
+
+def m_steel(p) = p | mat("steel", color=(0.604, 0.651, 0.698), metallic=0.85, roughness=0.35)
+def m_steel_dark(p) = p | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+def m_cast_iron(p) = p | mat("castIron", color=(0.290, 0.318, 0.357), metallic=0.5, roughness=0.75)
+def m_chrome(p) = p | mat("chrome", color=(0.875, 0.902, 0.933), metallic=0.95, roughness=0.15)
+def m_copper(p) = p | mat("copper", color=(0.753, 0.478, 0.227), metallic=0.9, roughness=0.35)
+def m_rubber(p) = p | mat("rubber", color=(0.106, 0.122, 0.149), metallic=0.0, roughness=0.95)
+def m_plastic(p) = p | mat("plastic", color=(0.165, 0.188, 0.22), metallic=0.15, roughness=0.7)
+def m_cutaway(p) = p | mat("cutaway", color=(0.624, 0.706, 0.784), metallic=0.2, roughness=0.4, alpha=0.14)
+def m_floor(p) = p | mat("floor", color=(0.078, 0.102, 0.133), metallic=0.25, roughness=0.85)
+
+# ---------------- 工位地板 ----------------
+platform = m_floor(box(4.4, 3.2, 0.12, at=(0, 0, -0.06)))
+
+# ---------------- フライホイール（three x=-0.55, 軸=X） ----------------
+fw_face = m_steel(cyl(0.336, 0.06, segs=22, axis=x, at=at3(-0.55, 1.05, 0)))
+fw_ring = m_steel_dark(gear(30, m=0.025, h=0.1, bore=0.312) | rot(0, 90, 0) | move(-0.55, 0, 1.05))
+fw_hub = m_cast_iron(cyl(0.12, 0.13, segs=14, axis=x, at=at3(-0.55, 1.05, 0)))
+group("flywheel", ["fw_face", "fw_ring", "fw_hub"])
+
+# ---------------- クラッチ・ディスク（three x=-0.46） ----------------
+disc_plate = m_steel(cyl(0.295, 0.02, segs=22, axis=x, at=at3(-0.46, 1.05, 0)))
+clutch_facing = m_copper(torus(0.2808, 0.024, segs=26) | rot(0, 90, 0) | move(-0.4888, 0, 1.05))
+clutch_facing_b = m_copper(torus(0.2808, 0.024, segs=26) | rot(0, 90, 0) | move(-0.4312, 0, 1.05))
+disc_hub = m_steel_dark(cyl(0.0612, 0.06, segs=14, axis=x, at=at3(-0.46, 1.05, 0)))
+# 扭转減振スプリング 6 個（ディスク面内）
+_spring = cyl(0.0198, 0.072, segs=8) | mat("chrome", color=(0.875, 0.902, 0.933), metallic=0.95, roughness=0.15)
+inst(_spring, at=[(-0.46, 0.1584 * cos(2 * pi * i / 6), 1.05 + 0.1584 * sin(2 * pi * i / 6)) for i in range(6)], group="clutch_disc", name="disc_spring")
+group("clutch_disc", ["disc_plate", "clutch_facing", "clutch_facing_b", "disc_hub"])
+
+# ---------------- プレッシャ・プレート（three x=-0.34） ----------------
+pp_cover = m_steel_dark(pipe(0.361, 0.345, 0.12) | rot(0, 90, 0) | move(-0.34, 0, 1.05))
+pp_ring = m_cast_iron(cyl(0.304, 0.04, segs=22, axis=x, at=at3(-0.384, 1.05, 0)))
+group("pressure_plate", ["pp_cover", "pp_ring"])
+
+# ---------------- ダイアフラム・スプリング（three x=-0.285） ----------------
+dia_cone = m_steel(cone(0.288, 0.1152, 0.022, segs=20, axis=x, at=at3(-0.285, 1.05, 0)))
+_finger = box(0.012, 0.108, 0.02) | mat("chrome", color=(0.875, 0.902, 0.933), metallic=0.95, roughness=0.15)
+inst(_finger, at=[(-0.265, 0.072 * cos(2 * pi * i / 12), 1.05 + 0.072 * sin(2 * pi * i / 12)) for i in range(12)], rot=[(360 * i / 12, 0, 0) for i in range(12)], group="diaphragm_spring", name="finger")
+group("diaphragm_spring", ["dia_cone"])
+
+# ---------------- レリーズ・ベアリング（three x=-0.15） ----------------
+rb_ring = m_chrome(torus(0.13, 0.0416, segs=24) | rot(0, 90, 0) | move(-0.15, 0, 1.05))
+rb_inner = m_steel_dark(cyl(0.0715, 0.07, segs=14, axis=x, at=at3(-0.15, 1.05, 0)))
+rb_sleeve = m_steel(cyl(0.0442, 0.2, segs=12, axis=x, at=at3(-0.05, 1.05, 0)))
+group("release_bearing", ["rb_ring", "rb_inner", "rb_sleeve"])
+
+# ---------------- 変速機入力軸 + 変速機ケース ----------------
+shaft_body = m_steel_dark(cyl(0.07, 1.45, segs=14, axis=x, at=at3(0.42, 1.05, 0)))
+_collar = cyl(0.1, 0.05, segs=8, axis=x) | mat("steel", color=(0.604, 0.651, 0.698), metallic=0.85, roughness=0.35)
+inst(_collar, at=[(0.1, 0, 1.05), (0.55, 0, 1.05), (1.0, 0, 1.05)], group="input_shaft", name="collar")
+case_shell = m_cutaway(pipe(0.36, 0.345, 0.5) | rot(0, 90, 0) | move(0.9, 0, 1.05))
+group("input_shaft", ["shaft_body", "case_shell"])
+
+# ---------------- クラッチ・ペダル（three 原点 = (-0.62, 0.82, 0.95)） ----------------
+pedal_arm = m_steel_dark(bx(0.05, 0.46, 0.05, -0.62, 0.59, 0.95))
+pedal_pad = m_rubber(bx(0.2, 0.13, 0.06, -0.6, 0.35, 0.97))
+pedal_bracket = m_plastic(bx(0.16, 0.1, 0.16, -0.62, 0.84, 0.91))
+group("clutch_pedal", ["pedal_arm", "pedal_pad", "pedal_bracket"])
+
+# ペダル支柱（静止）
+pedal_post = m_plastic(bx(0.1, 0.82, 0.1, -0.62, 0.41, 0.85))

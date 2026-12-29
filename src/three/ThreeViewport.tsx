@@ -168,6 +168,8 @@ export function ThreeViewport({ definition, className, onSelectHotspot }: ThreeV
   const [labelsVisible, setLabelsVisible] = useState(true);
   const [autoRotate, setAutoRotate] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState<boolean>(false);
+  const [loadNonce, setLoadNonce] = useState<number>(0);
   /* 窄屏（≤999px）下默认折叠操作与引导步骤面板，桌面端保持完全展开 */
   const [isNarrow, setIsNarrow] = useState<boolean>(() => matchesNarrowViewport());
   const [panelOpen, setPanelOpen] = useState<boolean>(() => !matchesNarrowViewport());
@@ -408,7 +410,9 @@ export function ThreeViewport({ definition, className, onSelectHotspot }: ThreeV
     if (!canvas || !container) return;
 
     setError(null);
+    setLoading(true);
     if (!isWebGLAvailable()) {
+      setLoading(false);
       setError('当前环境不支持 WebGL，3D 视图无法显示。正文与零件列表仍然可以阅读。');
       return;
     }
@@ -430,6 +434,7 @@ export function ThreeViewport({ definition, className, onSelectHotspot }: ThreeV
       });
     } catch (err) {
       console.warn('[ThreeViewport] 3D 引擎初始化失败', err);
+      setLoading(false);
       setError(
         `3D 视图初始化失败：${err instanceof Error ? err.message : '未知错误'}。正文与零件列表仍然可以阅读。`,
       );
@@ -437,14 +442,28 @@ export function ThreeViewport({ definition, className, onSelectHotspot }: ThreeV
     }
 
     engineRef.current = engine;
+    let cancelled = false;
+    if (engine.isReady) {
+      setLoading(false);
+    } else {
+      engine
+        .whenReady()
+        .then(() => {
+          if (!cancelled) setLoading(false);
+        })
+        .catch(() => {
+          if (!cancelled) setLoading(false);
+        });
+    }
     return () => {
+      cancelled = true;
       engineRef.current = null;
       engine.dispose();
       labelRefs.current.clear();
       projectionsRef.current = null;
       metricsRef.current = null;
     };
-  }, [definition, applyProjections]);
+  }, [definition, applyProjections, loadNonce]);
 
   /* ---------------- definition 切换：重置本地状态 ---------------- */
   useEffect(() => {
@@ -503,12 +522,19 @@ export function ThreeViewport({ definition, className, onSelectHotspot }: ThreeV
   }, []);
 
   const selectedHotspot = selectedId ? hotspotById[selectedId] : undefined;
-  const showControls = error === null;
+  const showControls = error === null && !loading;
 
   return (
     <div className={`tv${className ? ` ${className}` : ''}`}>
       <div className="tv-stage" ref={containerRef}>
         <canvas ref={canvasRef} className="tv-canvas" aria-label={`${definition.titleZh} 3D 场景`} />
+
+        {loading && !error && (
+          <div className="tv-loading" role="status" aria-live="polite">
+            <span className="tv-loading-dot" aria-hidden="true" />
+            <span>正在加载 3D 模型…</span>
+          </div>
+        )}
 
         {/* 顶部浮层：标题 + 工具条 */}
         <div className="tv-hud tv-hud-top">
@@ -604,6 +630,13 @@ export function ThreeViewport({ definition, className, onSelectHotspot }: ThreeV
           <div className="tv-fallback" role="alert">
             <div className="tv-fallback-title">3D 视图不可用</div>
             <p className="tv-fallback-text">{error}</p>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => setLoadNonce((n) => n + 1)}
+            >
+              重新加载
+            </button>
             {definition.hotspots.length > 0 && (
               <ul className="tv-fallback-list">
                 {definition.hotspots.map((hotspot) => (

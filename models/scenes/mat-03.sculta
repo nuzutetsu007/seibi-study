@@ -1,0 +1,100 @@
+# mat-03 特殊液（冷却水・ブレーキ液・ATFなど） — 工位 + 6 種の液体容器
+# 坐标约定：sculta x = three.x, sculta y = -three.z, sculta z = three.y（单位：米）
+# 动态件：液体（底部 pivot 缩放，可独立改色）と标记环（随液位显隐）由 three.js 驱动。
+
+# ---------------- 工位：地台 + 工作台 + 背景墙 ----------------
+platform = box(6.8, 3.6, 0.12, at=(0, 0, -0.06))
+  | mat("floor", color=(0.078, 0.102, 0.133), metallic=0.25, roughness=0.85)
+
+bench_top = box(4.7, 0.9, 0.08, at=(0, 1.05, 0.85))
+  | mat("bench", color=(0.122, 0.153, 0.204), metallic=0.4, roughness=0.6)
+bench_leg_0 = box(0.08, 0.08, 0.81, at=(-2.27, 1.42, 0.405))
+  | mat("darkMetal", color=(0.169, 0.204, 0.251), metallic=0.6, roughness=0.55)
+bench_leg_1 = box(0.08, 0.08, 0.81, at=(-2.27, 0.68, 0.405))
+  | mat("darkMetal", color=(0.169, 0.204, 0.251), metallic=0.6, roughness=0.55)
+bench_leg_2 = box(0.08, 0.08, 0.81, at=(2.27, 1.42, 0.405))
+  | mat("darkMetal", color=(0.169, 0.204, 0.251), metallic=0.6, roughness=0.55)
+bench_leg_3 = box(0.08, 0.08, 0.81, at=(2.27, 0.68, 0.405))
+  | mat("darkMetal", color=(0.169, 0.204, 0.251), metallic=0.6, roughness=0.55)
+bench_shelf = box(4.5, 0.7, 0.05, at=(0, 1.05, 0.357))
+  | mat("darkMetal", color=(0.169, 0.204, 0.251), metallic=0.6, roughness=0.55)
+back_wall = box(7.0, 0.12, 3.0, at=(0, 2.1, 1.5))
+  | mat("bench", color=(0.122, 0.153, 0.204), metallic=0.3, roughness=0.8)
+
+# ---------------- llc（3D 容器） ----------------
+tank_llc_shell = box(0.4, 0.32, 0.5, at=(-1.85, 1.07, 1.10))
+  | mat("glass", color=(0.561, 0.831, 0.910), metallic=0.1, roughness=0.08, alpha=0.18)
+tank_llc_liquid = box(0.368, 0.2944, 1, at=(-1.85, 1.07, 1.375))
+  | mat("fluid_llc", color=(0.310, 0.702, 0.910), metallic=0.1, roughness=0.25, emissive=(0.310, 0.702, 0.910), emissive_strength=0.55, alpha=0.86)
+tank_llc_band = box(0.408, 0.3264, 0.065, at=(-1.85, 1.07, 1.26))
+  | mat("fluid_llc", color=(0.310, 0.702, 0.910), metallic=0.1, roughness=0.25, emissive=(0.310, 0.702, 0.910), emissive_strength=0.55, alpha=0.86)
+group("fluid_llc", ["tank_llc_shell", "tank_llc_liquid", "tank_llc_band"])
+
+# ---------------- brake（3D 容器） ----------------
+bottle_brake_body = cyl(0.14, 0.3256, segs=20, at=(-1.11, 1.07, 1.0128))
+  | mat("glass", color=(0.561, 0.831, 0.910), metallic=0.1, roughness=0.08, alpha=0.18)
+bottle_brake_shoulder = cone(0.14, 0.0532, 0.0616, segs=20, at=(-1.11, 1.07, 1.2064))
+  | mat("glass", color=(0.561, 0.831, 0.910), metallic=0.1, roughness=0.08, alpha=0.18)
+bottle_brake_neck = cyl(0.0532, 0.0528, segs=14, at=(-1.11, 1.07, 1.2636))
+  | mat("glass", color=(0.561, 0.831, 0.910), metallic=0.1, roughness=0.08, alpha=0.18)
+bottle_brake_liquid = cyl(0.1288, 1, segs=18, at=(-1.11, 1.07, 1.37))
+  | mat("fluid_brake", color=(0.941, 0.659, 0.235), metallic=0.1, roughness=0.25, emissive=(0.941, 0.659, 0.235), emissive_strength=0.55, alpha=0.86)
+bottle_brake_band = torus(0.1414, 0.02, segs=24, at=(-1.11, 1.07, 1.026))
+  | mat("fluid_brake", color=(0.941, 0.659, 0.235), metallic=0.1, roughness=0.25, emissive=(0.941, 0.659, 0.235), emissive_strength=0.55, alpha=0.86)
+group("fluid_brake", ["bottle_brake_body", "bottle_brake_shoulder", "bottle_brake_neck", "bottle_brake_liquid", "bottle_brake_band"])
+
+# ---------------- atf（3D 容器） ----------------
+bottle_atf_body = cyl(0.14, 0.3256, segs=20, at=(-0.37, 1.07, 1.0128))
+  | mat("glass", color=(0.561, 0.831, 0.910), metallic=0.1, roughness=0.08, alpha=0.18)
+bottle_atf_shoulder = cone(0.14, 0.0532, 0.0616, segs=20, at=(-0.37, 1.07, 1.2064))
+  | mat("glass", color=(0.561, 0.831, 0.910), metallic=0.1, roughness=0.08, alpha=0.18)
+bottle_atf_neck = cyl(0.0532, 0.0528, segs=14, at=(-0.37, 1.07, 1.2636))
+  | mat("glass", color=(0.561, 0.831, 0.910), metallic=0.1, roughness=0.08, alpha=0.18)
+bottle_atf_liquid = cyl(0.1288, 1, segs=18, at=(-0.37, 1.07, 1.37))
+  | mat("fluid_atf", color=(0.894, 0.337, 0.290), metallic=0.1, roughness=0.25, emissive=(0.894, 0.337, 0.290), emissive_strength=0.55, alpha=0.86)
+bottle_atf_band = torus(0.1414, 0.02, segs=24, at=(-0.37, 1.07, 1.026))
+  | mat("fluid_atf", color=(0.894, 0.337, 0.290), metallic=0.1, roughness=0.25, emissive=(0.894, 0.337, 0.290), emissive_strength=0.55, alpha=0.86)
+group("fluid_atf", ["bottle_atf_body", "bottle_atf_shoulder", "bottle_atf_neck", "bottle_atf_liquid", "bottle_atf_band"])
+
+# ---------------- psf（3D 容器） ----------------
+bottle_psf_body = cyl(0.14, 0.3256, segs=20, at=(0.37, 1.07, 1.0128))
+  | mat("glass", color=(0.561, 0.831, 0.910), metallic=0.1, roughness=0.08, alpha=0.18)
+bottle_psf_shoulder = cone(0.14, 0.0532, 0.0616, segs=20, at=(0.37, 1.07, 1.2064))
+  | mat("glass", color=(0.561, 0.831, 0.910), metallic=0.1, roughness=0.08, alpha=0.18)
+bottle_psf_neck = cyl(0.0532, 0.0528, segs=14, at=(0.37, 1.07, 1.2636))
+  | mat("glass", color=(0.561, 0.831, 0.910), metallic=0.1, roughness=0.08, alpha=0.18)
+bottle_psf_liquid = cyl(0.1288, 1, segs=18, at=(0.37, 1.07, 1.37))
+  | mat("fluid_psf", color=(0.831, 0.545, 1.000), metallic=0.1, roughness=0.25, emissive=(0.831, 0.545, 1.000), emissive_strength=0.55, alpha=0.86)
+bottle_psf_band = torus(0.1414, 0.02, segs=24, at=(0.37, 1.07, 1.026))
+  | mat("fluid_psf", color=(0.831, 0.545, 1.000), metallic=0.1, roughness=0.25, emissive=(0.831, 0.545, 1.000), emissive_strength=0.55, alpha=0.86)
+group("fluid_psf", ["bottle_psf_body", "bottle_psf_shoulder", "bottle_psf_neck", "bottle_psf_liquid", "bottle_psf_band"])
+
+# ---------------- electrolyte（3D 容器） ----------------
+bottle_electrolyte_body = cyl(0.14, 0.3256, segs=20, at=(1.11, 1.07, 1.0128))
+  | mat("glass", color=(0.561, 0.831, 0.910), metallic=0.1, roughness=0.08, alpha=0.18)
+bottle_electrolyte_shoulder = cone(0.14, 0.0532, 0.0616, segs=20, at=(1.11, 1.07, 1.2064))
+  | mat("glass", color=(0.561, 0.831, 0.910), metallic=0.1, roughness=0.08, alpha=0.18)
+bottle_electrolyte_neck = cyl(0.0532, 0.0528, segs=14, at=(1.11, 1.07, 1.2636))
+  | mat("glass", color=(0.561, 0.831, 0.910), metallic=0.1, roughness=0.08, alpha=0.18)
+bottle_electrolyte_liquid = cyl(0.1288, 1, segs=18, at=(1.11, 1.07, 1.37))
+  | mat("fluid_electrolyte", color=(0.812, 0.910, 0.941), metallic=0.1, roughness=0.25, emissive=(0.812, 0.910, 0.941), emissive_strength=0.55, alpha=0.86)
+bottle_electrolyte_band = torus(0.1414, 0.02, segs=24, at=(1.11, 1.07, 1.026))
+  | mat("fluid_electrolyte", color=(0.812, 0.910, 0.941), metallic=0.1, roughness=0.25, emissive=(0.812, 0.910, 0.941), emissive_strength=0.55, alpha=0.86)
+group("fluid_electrolyte", ["bottle_electrolyte_body", "bottle_electrolyte_shoulder", "bottle_electrolyte_neck", "bottle_electrolyte_liquid", "bottle_electrolyte_band"])
+
+# ---------------- washer（3D 容器） ----------------
+bottle_washer_body = cyl(0.14, 0.3256, segs=20, at=(1.85, 1.07, 1.0128))
+  | mat("glass", color=(0.561, 0.831, 0.910), metallic=0.1, roughness=0.08, alpha=0.18)
+bottle_washer_shoulder = cone(0.14, 0.0532, 0.0616, segs=20, at=(1.85, 1.07, 1.2064))
+  | mat("glass", color=(0.561, 0.831, 0.910), metallic=0.1, roughness=0.08, alpha=0.18)
+bottle_washer_neck = cyl(0.0532, 0.0528, segs=14, at=(1.85, 1.07, 1.2636))
+  | mat("glass", color=(0.561, 0.831, 0.910), metallic=0.1, roughness=0.08, alpha=0.18)
+bottle_washer_liquid = cyl(0.1288, 1, segs=18, at=(1.85, 1.07, 1.37))
+  | mat("fluid_washer", color=(0.435, 0.878, 0.753), metallic=0.1, roughness=0.25, emissive=(0.435, 0.878, 0.753), emissive_strength=0.55, alpha=0.86)
+bottle_washer_band = torus(0.1414, 0.02, segs=24, at=(1.85, 1.07, 1.026))
+  | mat("fluid_washer", color=(0.435, 0.878, 0.753), metallic=0.1, roughness=0.25, emissive=(0.435, 0.878, 0.753), emissive_strength=0.55, alpha=0.86)
+group("fluid_washer", ["bottle_washer_body", "bottle_washer_shoulder", "bottle_washer_neck", "bottle_washer_liquid", "bottle_washer_band"])
+
+# ---------------- 説明板の立柱（板本体は three.js の CanvasTexture） ----------------
+readout_post = box(0.045, 0.045, 1.65417, at=(-0.7, 1.85, 0.82708))
+  | mat("darkMetal", color=(0.169, 0.204, 0.251), metallic=0.6, roughness=0.55)

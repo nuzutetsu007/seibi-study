@@ -1,0 +1,110 @@
+# drive-03 オートマチック・トランスミッションと CVT（Sculta-Pipe）
+# 坐标约定：sculta x = three.x, sculta y = -three.z, sculta z = three.y（单位：米）
+# 変速機の軸 = three Z（= sculta -Y）。歯車・プーリは three XY 平面。
+# 動的件（three.js 側で pivot Group を回す/溝幅を変える/ベルトを伸ばす）：
+#   pump / turbine / lockup / sun_gear / carrier / planet_* /
+#   primary + secondary（プーリ回転・溝幅）/ belt_top / belt_bottom（伸縮・傾き）
+#   at_group / cvt_group は表示切替のみ。
+
+def at3(x, y, z) = (x, -z, y)
+def bx(tx, ty, tz, x, y, z) = box(tx, tz, ty, at=at3(x, y, z))
+# three XY 平面の歯車（歯車軸 = three Z = sculta Y）
+def gear_xy(teeth, r, h, x, y, z) = gear(teeth, m=2 * r / (teeth + 2), h=h, bore=r * 0.16) | rot(90, 0, 0) | move(x, -z, y)
+
+def m_steel(p) = p | mat("steel", color=(0.604, 0.651, 0.698), metallic=0.85, roughness=0.35)
+def m_steel_dark(p) = p | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+def m_aluminum(p) = p | mat("aluminum", color=(0.761, 0.792, 0.827), metallic=0.9, roughness=0.28)
+def m_chrome(p) = p | mat("chrome", color=(0.875, 0.902, 0.933), metallic=0.95, roughness=0.15)
+def m_copper(p) = p | mat("copper", color=(0.753, 0.478, 0.227), metallic=0.9, roughness=0.35)
+def m_dark(p) = p | mat("darkMetal", color=(0.169, 0.204, 0.251), metallic=0.6, roughness=0.55)
+def m_cutaway(p) = p | mat("cutaway", color=(0.624, 0.706, 0.784), metallic=0.2, roughness=0.4, alpha=0.14)
+def m_floor(p) = p | mat("floor", color=(0.078, 0.102, 0.133), metallic=0.25, roughness=0.85)
+
+AXIS_Y = 1.1
+PULLEY_L = 0.8
+BELT_W = 0.234
+PDEPTH = 0.12
+PGAP0 = 0.07
+PR0 = 0.2555
+BELT_Y0 = 1.3555
+
+# ---------------- 工位地板 ----------------
+platform = m_floor(bx(4.6, 0.12, 3.2, 0, -0.06, 0))
+
+# ================= AT =================
+# --- トルク・コンバータ（three x=-0.85, y=1.1） ---
+tc_housing = m_cutaway(pipe(0.37, 0.352, 0.36, segs=22) | rot(90, 0, 0) | move(0, 0, AXIS_Y))
+
+pump_disc = m_steel(cyl(0.26, 0.07, segs=20, axis=y, at=at3(-0.85, AXIS_Y, -0.12)))
+_ivane = box(0.16, 0.09, 0.05) | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+inst(_ivane, at=[(-0.85 + 0.16 * cos(2 * pi * i / 8), 0.12, AXIS_Y + 0.16 * sin(2 * pi * i / 8)) for i in range(8)], rot=[(0, -360 * i / 8, 0) for i in range(8)], group="at_group/torque_converter/pump", name="impeller_vane")
+group("at_group/torque_converter/pump", ["pump_disc"])
+
+turbine_disc = m_aluminum(cyl(0.24, 0.07, segs=20, axis=y, at=at3(-0.85, AXIS_Y, 0.12)))
+_rvane = box(0.14, 0.09, 0.05) | mat("steel", color=(0.604, 0.651, 0.698), metallic=0.85, roughness=0.35)
+inst(_rvane, at=[(-0.85 + 0.15 * cos(2 * pi * i / 8 + 0.2), -0.12, AXIS_Y + 0.15 * sin(2 * pi * i / 8 + 0.2)) for i in range(8)], rot=[(0, -(360 * i / 8 + 0.2 * 180 / pi), 0) for i in range(8)], group="at_group/torque_converter/turbine", name="runner_vane")
+group("at_group/torque_converter/turbine", ["turbine_disc"])
+
+stator_hub = m_copper(cyl(0.13, 0.11, segs=18, axis=y, at=at3(-0.85, AXIS_Y, 0)))
+_svane = box(0.13, 0.1, 0.05) | mat("chrome", color=(0.875, 0.902, 0.933), metallic=0.95, roughness=0.15)
+inst(_svane, at=[(-0.85 + 0.09 * cos(2 * pi * i / 6), 0, AXIS_Y + 0.09 * sin(2 * pi * i / 6)) for i in range(6)], rot=[(0, -360 * i / 6, 0) for i in range(6)], group="at_group/torque_converter/stator", name="stator_vane")
+group("at_group/torque_converter/stator", ["stator_hub"])
+
+lockup = m_copper(cyl(0.2, 0.03, segs=18, axis=y, at=at3(-0.85, AXIS_Y, 0.2)))
+group("at_group/torque_converter", ["tc_housing", "lockup"])
+
+# --- 遊星歯車機構（three (0.32, 1.1, 0)） ---
+sun_gear = m_copper(gear_xy(10, 0.12, 0.1, 0.32, AXIS_Y, 0))
+ring_gear = m_steel_dark(gear(32, m=2 * 0.44 / 34, h=0.1, bore=0.36) | rot(90, 0, 0) | move(0.32, 0, AXIS_Y))
+carrier_pin = m_steel(bx(0.07, 0.5, 0.07, 0.32, AXIS_Y, 0))
+carrier_hub = m_steel_dark(cyl(0.09, 0.3, segs=14, axis=y, at=at3(0.32, AXIS_Y, 0)))
+carrier_shaft = m_steel_dark(cyl(0.06, 0.5, segs=14, axis=y, at=at3(0.32, AXIS_Y, 0)))
+_carm = box(0.23, 0.045, 0.045) | mat("steel", color=(0.604, 0.651, 0.698), metallic=0.85, roughness=0.35)
+inst(_carm, at=[(0.32 + 0.115 * cos(2 * pi * i / 3 + pi / 2), 0.06, AXIS_Y + 0.115 * sin(2 * pi * i / 3 + pi / 2)) for i in range(3)], rot=[(0, -(360 * i / 3 + 90), 0) for i in range(3)], group="at_group/planetary_gear/carrier", name="carrier_arm")
+group("at_group/planetary_gear/carrier", ["carrier_pin", "carrier_hub", "carrier_shaft"])
+
+planet_0 = m_steel(gear_xy(10, 0.11, 0.1, 0.32 + 0.23 * cos(pi / 2), AXIS_Y + 0.23 * sin(pi / 2), 0.02))
+planet_1 = m_steel(gear_xy(10, 0.11, 0.1, 0.32 + 0.23 * cos(2 * pi / 3 + pi / 2), AXIS_Y + 0.23 * sin(2 * pi / 3 + pi / 2), 0.02))
+planet_2 = m_steel(gear_xy(10, 0.11, 0.1, 0.32 + 0.23 * cos(4 * pi / 3 + pi / 2), AXIS_Y + 0.23 * sin(4 * pi / 3 + pi / 2), 0.02))
+group("at_group/planetary_gear", ["sun_gear", "ring_gear", "planet_0", "planet_1", "planet_2"])
+
+# --- クラッチ・パック（交互に steel / copper） ---
+cp_0 = m_steel(cyl(0.22, 0.022, segs=18, axis=y, at=at3(0.95, AXIS_Y, -0.07)))
+cp_1 = m_copper(cyl(0.22, 0.022, segs=18, axis=y, at=at3(0.95, AXIS_Y, -0.035)))
+cp_2 = m_steel(cyl(0.22, 0.022, segs=18, axis=y, at=at3(0.95, AXIS_Y, 0.0)))
+cp_3 = m_copper(cyl(0.22, 0.022, segs=18, axis=y, at=at3(0.95, AXIS_Y, 0.035)))
+cp_4 = m_steel(cyl(0.22, 0.022, segs=18, axis=y, at=at3(0.95, AXIS_Y, 0.07)))
+
+# --- バルブ・ボディ + ATF 油路 ---
+valve_block = m_aluminum(bx(0.62, 0.2, 0.3, 0.32, 0.42, 0))
+valve_cover = m_steel_dark(bx(0.62, 0.03, 0.32, 0.32, 0.535, 0))
+sol_0 = m_copper(cyl(0.04, 0.1, segs=10, at=at3(0.12, 0.56, 0)))
+sol_1 = m_copper(cyl(0.04, 0.1, segs=10, at=at3(0.32, 0.56, 0)))
+sol_2 = m_copper(cyl(0.04, 0.1, segs=10, at=at3(0.52, 0.56, 0)))
+group("at_group/valve_body", ["valve_block", "valve_cover", "sol_0", "sol_1", "sol_2"])
+
+atf_pipe = m_copper(tube([(0.05, 0, 0.55), (-0.25, 0, 0.62), (-0.6, 0, 0.78), (-0.82, 0, 0.9)], r=0.03))
+group("at_group", ["cp_0", "cp_1", "cp_2", "cp_3", "cp_4", "atf_pipe"])
+
+# ================= CVT =================
+# 主プーリ（three x=-0.8）
+p1_flange_l = m_steel(cone(0.03, 0.36, PDEPTH, segs=24, axis=y, at=at3(-PULLEY_L, AXIS_Y, -(PGAP0 / 2 + PDEPTH / 2))))
+p1_flange_r = m_steel(cone(0.36, 0.03, PDEPTH, segs=24, axis=y, at=at3(-PULLEY_L, AXIS_Y, PGAP0 / 2 + PDEPTH / 2)))
+p1_hub = m_steel_dark(cyl(0.055, 0.48, segs=12, axis=y, at=at3(-PULLEY_L, AXIS_Y, 0)))
+group("cvt_group/primary", ["p1_flange_l", "p1_flange_r", "p1_hub"])
+
+# 従プーリ（three x=+0.8）
+p2_flange_l = m_aluminum(cone(0.03, 0.36, PDEPTH, segs=24, axis=y, at=at3(PULLEY_L, AXIS_Y, -(PGAP0 / 2 + PDEPTH / 2))))
+p2_flange_r = m_aluminum(cone(0.36, 0.03, PDEPTH, segs=24, axis=y, at=at3(PULLEY_L, AXIS_Y, PGAP0 / 2 + PDEPTH / 2)))
+p2_hub = m_steel_dark(cyl(0.055, 0.48, segs=12, axis=y, at=at3(PULLEY_L, AXIS_Y, 0)))
+group("cvt_group/secondary", ["p2_flange_l", "p2_flange_r", "p2_hub"])
+
+# ベルト（上下 2 本の直線部 + コマ；three.js 側で x スケール / 傾き / 位置を駆動）
+belt_top_bar = m_dark(bx(1, 0.026, BELT_W, 0, BELT_Y0, 0))
+_link = box(0.03, BELT_W * 0.9, 0.035) | mat("steel", color=(0.604, 0.651, 0.698), metallic=0.85, roughness=0.35)
+inst(_link, at=[(i * 0.14, 0, BELT_Y0) for i in range(-3, 4)], group="cvt_group/belt_top", name="belt_top_link")
+group("cvt_group/belt_top", ["belt_top_bar"])
+
+belt_bottom_bar = m_dark(bx(1, 0.026, BELT_W, 0, AXIS_Y - PR0, 0))
+inst(_link, at=[(i * 0.14, 0, AXIS_Y - PR0) for i in range(-3, 4)], group="cvt_group/belt_bottom", name="belt_bottom_link")
+group("cvt_group/belt_bottom", ["belt_bottom_bar"])

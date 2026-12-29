@@ -7,24 +7,17 @@
  * 参数 rpm / load / regulator / beltOk 驱动转子与皮带旋转、整流二极管、电压稳定与警告灯。
  * 内容只复述 ch06-electrical.ts 中 elec-02 正文已有结论。
  */
-import * as THREE from 'three';
 import {
-  createBackWall,
-  createBattery,
-  createBoxMesh,
-  createCylinderMesh,
   createFlow,
   createGauge,
   createLamp,
   createLed,
   createMaterials,
   createPlate,
-  createPlatform,
-  createTubeMesh,
-  createTorusMesh,
   defineScene,
   disposeMaterials,
   disposeObject,
+  loadScultaModel,
   setPartId,
   type LampHandle,
   type SceneDefinition,
@@ -32,16 +25,7 @@ import {
   type SceneParams,
   type Vec3Tuple,
 } from '../../kit';
-import {
-  clamp,
-  createAlternatorRotor,
-  createDiodeDisc,
-  createPulley,
-  createStatorCoils,
-  createWire,
-  setLampLevel,
-  twoPulleyBeltPath,
-} from './elec-a';
+import { clamp, setLampLevel, twoPulleyBeltPath } from './elec-a';
 
 const scene: SceneDefinition = defineScene({
   id: 'elec-02',
@@ -250,194 +234,74 @@ const scene: SceneDefinition = defineScene({
     },
   ],
 
-  build(ctx): SceneInstance {
-    void ctx;
+  async build(ctx): Promise<SceneInstance> {
     const mats = createMaterials();
-    const root = new THREE.Group();
-    root.name = 'elec-02-root';
-
-    root.add(createPlatform({ width: 5.6, depth: 3.2 }));
-    root.add(
-      createBackWall({
-        width: 5.2,
-        height: 2.2,
-        thickness: 0.08,
-        position: [0, 1.1, -1.35],
-        material: mats.bench,
-      }),
-    );
-
-    /* ---------------- 发动机（左） ---------------- */
-    const ENGINE_X = -1.6;
     const ALT_Y = 0.98;
-    const BELT_Z = 0.68;
 
-    const engine = new THREE.Group();
-    engine.name = 'engine';
-    engine.position.set(ENGINE_X, 0, 0.3);
-    const engineBlock = createBoxMesh([0.8, 0.85, 0.62], mats.castIron, {
-      position: [0, 0.45, 0],
-      name: 'engine-block',
+    /* ---------------- Sculta 模型：发动机 + 皮带 + 发电机剖面 + 整流器 + 电池 ---------------- */
+    const model = await loadScultaModel('elec-02', {
+      mats,
+      rootName: 'elec-02-root',
+      bindings: {
+        engine: 'engine',
+        engine_pulley: { partId: 'engine', pivot: [-1.6, ALT_Y, 0.68] },
+        alternator: 'alternator',
+        rotor: { partId: 'rotor', pivot: [0, ALT_Y, 0.28] },
+        stator: 'stator',
+        rectifier: 'rectifier',
+        regulator: 'regulator',
+        pulley: { partId: 'pulley', pivot: [0, ALT_Y, 0.68] },
+        belt: 'belt',
+        battery: 'battery',
+        warning_lamp: 'warning-lamp',
+      },
+      hotspots: ctx.hotspots,
     });
-    setPartId(engineBlock, 'engine');
-    engine.add(engineBlock);
-    const engineHead = createBoxMesh([0.7, 0.18, 0.56], mats.aluminum, {
-      position: [0, 0.96, 0],
-      name: 'engine-head',
-    });
-    setPartId(engineHead, 'engine');
-    engine.add(engineHead);
-    engine.add(
-      createBoxMesh([0.72, 0.14, 0.54], mats.steelDark, {
-        position: [0, 0.07, 0],
-        name: 'oil-pan',
-      }),
-    );
-    engine.add(
-      createCylinderMesh(0.06, 0.06, 0.14, mats.chrome, {
-        position: [0, ALT_Y, 0.34],
-        rotation: [Math.PI / 2, 0, 0],
-        radialSegments: 10,
-        name: 'engine-shaft',
-      }),
-    );
-    root.add(engine);
+    const root = model.root;
+    const rotor = model.find('rotor');
+    const alternatorPulley = model.find('pulley');
+    const enginePulley = model.find('engine_pulley');
 
-    const enginePulley = createPulley({
-      radius: 0.27,
-      thickness: 0.09,
-      material: mats.steelDark,
-      hubMaterial: mats.chrome,
-      spokes: 5,
-    });
-    enginePulley.position.set(ENGINE_X, ALT_Y, BELT_Z);
-    root.add(enginePulley);
-    setPartId(enginePulley, 'engine');
-
-    /* ---------------- 交流发电机剖面（中） ---------------- */
-    const alternator = new THREE.Group();
-    alternator.name = 'alternator';
-    alternator.position.set(0, ALT_Y, 0.26);
-    root.add(alternator);
-
-    const altShell = createCylinderMesh(0.46, 0.46, 0.52, mats.cutaway, {
-      rotation: [Math.PI / 2, 0, 0],
-      radialSegments: 24,
-      openEnded: true,
-      name: 'alternator-shell',
-    });
-    setPartId(altShell, 'alternator');
-    alternator.add(altShell);
-    for (const z of [-0.26, 0.26]) {
-      const ring = createTorusMesh(0.44, 0.035, mats.aluminum, {
-        position: [0, 0, z],
-        radialSegments: 8,
-        tubularSegments: 24,
-        name: 'end-ring',
+    /* ---------------- 整流器ダイオード LED × 6（动态发光，three.js 侧） ---------------- */
+    const diodeLeds: LampHandle[] = [];
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      const led = createLed({
+        color: 0xffb84d,
+        radius: 0.03,
+        on: false,
+        position: [Math.cos(a) * 0.21, ALT_Y + Math.sin(a) * 0.21, 0.035],
+        name: 'diode-led',
       });
-      setPartId(ring, 'alternator');
-      alternator.add(ring);
+      setPartId(led.group, 'rectifier');
+      root.add(led.group);
+      diodeLeds.push(led);
     }
 
-    // 转子（绕 Z 旋转）
-    const rotor = createAlternatorRotor({
-      radius: 0.19,
-      length: 0.34,
-      shaftLength: 1.0,
-      coreMaterial: mats.castIron,
-      coilMaterial: mats.copper,
-      shaftMaterial: mats.chrome,
-    });
-    rotor.position.set(0, 0, 0.02);
-    alternator.add(rotor);
-    setPartId(rotor, 'rotor');
-
-    // 定子（三相线圈）
-    const stator = createStatorCoils({
-      count: 6,
-      radius: 0.32,
-      coilSize: [0.17, 0.12, 0.26],
-      z: 0.02,
-      material: mats.copper,
-      coreMaterial: mats.castIron,
-    });
-    alternator.add(stator);
-    setPartId(stator, 'stator');
-
-    // 整流器（后端面，6 个 LED 表示二极管）
-    const diodeWrapper = new THREE.Group();
-    diodeWrapper.name = 'rectifier-wrapper';
-    diodeWrapper.position.set(0, 0, -0.31);
-    const diodeDisc = createDiodeDisc({
-      count: 6,
-      ledRadius: 0.21,
-      discRadius: 0.29,
-      thickness: 0.045,
-      z: 0,
-      discMaterial: mats.bench,
-      bodyMaterial: mats.plastic,
-      ledColor: 0xffb84d,
-    });
-    diodeWrapper.add(diodeDisc.group);
-    alternator.add(diodeWrapper);
-    setPartId(diodeWrapper, 'rectifier');
-    const diodeLeds: LampHandle[] = diodeDisc.leds;
-
-    // レギュレータ（後部上）
-    const regulator = new THREE.Group();
-    regulator.name = 'regulator';
-    regulator.position.set(0.28, 0.42, -0.28);
-    regulator.add(
-      createBoxMesh([0.34, 0.15, 0.22], mats.aluminum, { position: [0, 0, 0], name: 'regulator-box' }),
-    );
-    for (let i = 0; i < 4; i++) {
-      regulator.add(
-        createBoxMesh([0.28, 0.035, 0.03], mats.steelDark, {
-          position: [0, 0.09, -0.075 + i * 0.05],
-          name: 'regulator-fin',
-        }),
-      );
-    }
+    /* ---------------- レギュレータ LED / 充電警告灯（动态发光） ---------------- */
     const regulatorLed: LampHandle = createLed({
       color: 0x58c4dc,
       radius: 0.032,
       on: false,
+      position: [0.39, 1.42, 0.11],
       name: 'regulator-led',
     });
-    regulatorLed.group.position.set(0.11, 0.02, 0.13);
-    regulator.add(regulatorLed.group);
-    alternator.add(regulator);
-    setPartId(regulator, 'regulator');
+    setPartId(regulatorLed.group, 'regulator');
+    root.add(regulatorLed.group);
 
-    // プーリ（前端，绕 Z 旋转）
-    const alternatorPulley = createPulley({
-      radius: 0.17,
-      thickness: 0.09,
-      material: mats.steelDark,
-      hubMaterial: mats.chrome,
-      spokes: 4,
+    const warningLamp: LampHandle = createLamp({
+      color: 0xff4d4d,
+      radius: 0.085,
+      on: true,
+      intensity: 2.4,
+      position: [0.55, 1.9, -1.22],
+      name: 'charge-warning-bulb',
     });
-    alternatorPulley.position.set(0, 0, 0.42);
-    alternator.add(alternatorPulley);
-    setPartId(alternatorPulley, 'pulley');
+    setPartId(warningLamp.group, 'warning-lamp');
+    root.add(warningLamp.group);
 
-    /* ---------------- 皮带 + 皮带流动 ---------------- */
-    const beltPath = twoPulleyBeltPath(
-      [ENGINE_X, ALT_Y],
-      0.27,
-      [0, ALT_Y],
-      0.17,
-      BELT_Z,
-      56,
-    );
-    const beltTube = createTubeMesh(beltPath, 0.032, mats.rubber, {
-      closed: true,
-      tubularSegments: 80,
-      radialSegments: 6,
-      name: 'belt',
-    });
-    setPartId(beltTube, 'belt');
-    root.add(beltTube);
+    /* ---------------- 皮带 / 三相交流 / 直流 の流れ（Points 粒子） ---------------- */
+    const beltPath = twoPulleyBeltPath([-1.6, ALT_Y], 0.27, [0, ALT_Y], 0.17, 0.68, 56);
     const beltFlow = createFlow({
       paths: [beltPath],
       color: 0x9aa6b2,
@@ -450,26 +314,12 @@ const scene: SceneDefinition = defineScene({
     });
     root.add(beltFlow.group);
 
-    /* ---------------- バッテリ（右）+ 直流电缆 ---------------- */
-    const battery = createBattery({
-      width: 0.58,
-      height: 0.44,
-      depth: 0.38,
-      material: mats.plastic,
-      terminalMaterial: mats.copper,
-      name: 'battery',
-    });
-    battery.position.set(1.7, 0, 0.55);
-    root.add(battery);
-    setPartId(battery, 'battery');
-
     const dcCablePoints: Vec3Tuple[] = [
       [0.18, 0.78, -0.05],
       [0.72, 0.38, 0.1],
       [1.36, 0.2, 0.38],
       [1.874, 0.5, 0.55],
     ];
-    root.add(createWire(dcCablePoints, mats.copper, { radius: 0.03, tubularSegments: 40 }));
     const dcFlow = createFlow({
       paths: [dcCablePoints],
       color: 0x58c4dc,
@@ -480,7 +330,6 @@ const scene: SceneDefinition = defineScene({
     });
     root.add(dcFlow.group);
 
-    /* ---------------- ステータ → 整流器 の三相交流フロー ---------------- */
     const acPaths: Vec3Tuple[][] = [90, 210, 330].map((deg) => {
       const a = (deg * Math.PI) / 180;
       const a2 = a + 0.5;
@@ -500,30 +349,7 @@ const scene: SceneDefinition = defineScene({
     });
     root.add(acFlow.group);
 
-    /* ---------------- 充電警告灯 + 計器 + 説明板（背墙） ---------------- */
-    const warningLampGroup = new THREE.Group();
-    warningLampGroup.name = 'warning-lamp';
-    warningLampGroup.position.set(0.55, 1.9, -1.26);
-    warningLampGroup.add(
-      createTorusMesh(0.1, 0.018, mats.steelDark, {
-        position: [0, 0, 0.02],
-        radialSegments: 6,
-        tubularSegments: 18,
-        name: 'lamp-bezel',
-      }),
-    );
-    const warningLamp: LampHandle = createLamp({
-      color: 0xff4d4d,
-      radius: 0.085,
-      on: true,
-      intensity: 2.4,
-      name: 'charge-warning-bulb',
-    });
-    warningLamp.group.position.set(0, 0, 0.04);
-    warningLampGroup.add(warningLamp.group);
-    root.add(warningLampGroup);
-    setPartId(warningLampGroup, 'warning-lamp');
-
+    /* ---------------- 計器 / 説明板（CanvasTexture） ---------------- */
     const warningPlate = createPlate({
       title: '充電警告灯',
       lines: ['イグニション ON・始動前：点灯', '発電が始まると消灯', '走行中の点灯 → 停車して点検'],

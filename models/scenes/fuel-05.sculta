@@ -1,0 +1,102 @@
+# fuel-05 エンジン性能と点火・燃焼 — Sculta-Pipe
+# 坐标约定：sculta x = three.x, sculta y = -three.z, sculta z = three.y（单位：米）
+# 动态件（three.js）：ピストン ×4・クランク・プーリ（pivot 昇降/回転）、
+#   スパーク＋燃焼フレーム、ノッキング圧力波リング、計器（CanvasTexture）。
+
+def st(x) = x | mat("steel", color=(0.604, 0.651, 0.698), metallic=0.85, roughness=0.35)
+def sd(x) = x | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+def ci(x) = x | mat("castIron", color=(0.290, 0.318, 0.357), metallic=0.5, roughness=0.75)
+def al(x) = x | mat("aluminum", color=(0.761, 0.792, 0.827), metallic=0.9, roughness=0.28)
+def ch(x) = x | mat("chrome", color=(0.875, 0.902, 0.933), metallic=0.95, roughness=0.15)
+def cu(x) = x | mat("copper", color=(0.753, 0.478, 0.227), metallic=0.9, roughness=0.35)
+def gk(x) = x | mat("glass", color=(0.561, 0.831, 0.910), metallic=0.1, roughness=0.08, alpha=0.18)
+def fl(x) = x | mat("floor", color=(0.078, 0.102, 0.133), metallic=0.25, roughness=0.85)
+
+# ---------------- 地台 ----------------
+platform = fl(box(7.2, 3.8, 0.12, at=(0, 0, -0.06)))
+
+# ---------------- 直列 4 気筒エンジン ----------------
+engine_crankcase = ci(box(2.06, 0.52, 0.22, at=(0.1, 0.35, 0.53)))
+engine_stand = sd(box(2.2, 0.56, 0.42, at=(0.1, 0.35, 0.21)))
+
+# シリンダ 0（three x = -0.65）
+c0_wall = gk(cyl(0.232, 0.5, segs=18, axis=z, at=(-0.65, 0.35, 0.89)))
+c0_head = sd(cyl(0.264, 0.06, segs=20, axis=z, at=(-0.65, 0.35, 1.17)))
+c0_foot = ci(cyl(0.26, 0.07, segs=20, axis=z, at=(-0.65, 0.35, 0.675)))
+c0_piston = al(cyl(0.19, 0.12, segs=18, axis=z, at=(-0.65, 0.35, 0.83)))
+c0_ring_a = sd(torus(0.191, 0.006, segs=14) | rot(90, 0, 0) | move(-0.65, 0.35, 0.8588))
+c0_ring_b = sd(torus(0.191, 0.006, segs=14) | rot(90, 0, 0) | move(-0.65, 0.35, 0.8132))
+c0_rod = sd(box(0.056, 0.04, 0.108, at=(-0.65, 0.35, 0.716)))
+group("piston_0", ["c0_piston", "c0_ring_a", "c0_ring_b", "c0_rod"])
+
+# シリンダ 1（three x = -0.15）
+c1_wall = gk(cyl(0.232, 0.5, segs=18, axis=z, at=(-0.15, 0.35, 0.89)))
+c1_head = sd(cyl(0.264, 0.06, segs=20, axis=z, at=(-0.15, 0.35, 1.17)))
+c1_foot = ci(cyl(0.26, 0.07, segs=20, axis=z, at=(-0.15, 0.35, 0.675)))
+c1_piston = al(cyl(0.19, 0.12, segs=18, axis=z, at=(-0.15, 0.35, 0.83)))
+c1_ring_a = sd(torus(0.191, 0.006, segs=14) | rot(90, 0, 0) | move(-0.15, 0.35, 0.8588))
+c1_ring_b = sd(torus(0.191, 0.006, segs=14) | rot(90, 0, 0) | move(-0.15, 0.35, 0.8132))
+c1_rod = sd(box(0.056, 0.04, 0.108, at=(-0.15, 0.35, 0.716)))
+group("piston_1", ["c1_piston", "c1_ring_a", "c1_ring_b", "c1_rod"])
+
+# シリンダ 2（three x = 0.35）
+c2_wall = gk(cyl(0.232, 0.5, segs=18, axis=z, at=(0.35, 0.35, 0.89)))
+c2_head = sd(cyl(0.264, 0.06, segs=20, axis=z, at=(0.35, 0.35, 1.17)))
+c2_foot = ci(cyl(0.26, 0.07, segs=20, axis=z, at=(0.35, 0.35, 0.675)))
+c2_piston = al(cyl(0.19, 0.12, segs=18, axis=z, at=(0.35, 0.35, 0.83)))
+c2_ring_a = sd(torus(0.191, 0.006, segs=14) | rot(90, 0, 0) | move(0.35, 0.35, 0.8588))
+c2_ring_b = sd(torus(0.191, 0.006, segs=14) | rot(90, 0, 0) | move(0.35, 0.35, 0.8132))
+c2_rod = sd(box(0.056, 0.04, 0.108, at=(0.35, 0.35, 0.716)))
+group("piston_2", ["c2_piston", "c2_ring_a", "c2_ring_b", "c2_rod"])
+
+# シリンダ 3（three x = 0.85）
+c3_wall = gk(cyl(0.232, 0.5, segs=18, axis=z, at=(0.85, 0.35, 0.89)))
+c3_head = sd(cyl(0.264, 0.06, segs=20, axis=z, at=(0.85, 0.35, 1.17)))
+c3_foot = ci(cyl(0.26, 0.07, segs=20, axis=z, at=(0.85, 0.35, 0.675)))
+c3_piston = al(cyl(0.19, 0.12, segs=18, axis=z, at=(0.85, 0.35, 0.83)))
+c3_ring_a = sd(torus(0.191, 0.006, segs=14) | rot(90, 0, 0) | move(0.85, 0.35, 0.8588))
+c3_ring_b = sd(torus(0.191, 0.006, segs=14) | rot(90, 0, 0) | move(0.85, 0.35, 0.8132))
+c3_rod = sd(box(0.056, 0.04, 0.108, at=(0.85, 0.35, 0.716)))
+group("piston_3", ["c3_piston", "c3_ring_a", "c3_ring_b", "c3_rod"])
+
+# クランク・プーリ（f05-crank）
+crk_pulley = sd(cyl(0.16, 0.08, segs=18, axis=x, at=(-1.09, 0.35, 0.541)))
+crk_hub = st(cyl(0.065, 0.1, segs=12, axis=x, at=(-1.09, 0.35, 0.541)))
+crk_marker = cu(box(0.07, 0.075, 0.075, at=(-1.09, 0.35, 0.641)))
+group("crank_pulley", ["crk_pulley", "crk_hub", "crk_marker"])
+
+group("f05_engine", [
+  "engine_crankcase", "engine_stand",
+  "c0_wall", "c0_head", "c0_foot",
+  "c1_wall", "c1_head", "c1_foot",
+  "c2_wall", "c2_head", "c2_foot",
+  "c3_wall", "c3_head", "c3_foot"
+])
+
+# ---------------- スパーク・プラグ ×4（three x = -0.65 / -0.15 / 0.35 / 0.85） ----------------
+sp0_thread = st(cone(0.027, 0.03, 0.08, segs=12, at=(-0.65, 0.35, 1.16)))
+sp0_hex = sd(cyl(0.046, 0.045, segs=6, axis=z, at=(-0.65, 0.35, 1.222)))
+sp0_insulator = ch(cone(0.038, 0.03, 0.14, segs=12, at=(-0.65, 0.35, 1.32)))
+sp0_terminal = st(cyl(0.014, 0.04, segs=8, axis=z, at=(-0.65, 0.35, 1.412)))
+sp0_electrode = sd(cyl(0.009, 0.045, segs=6, axis=z, at=(-0.65, 0.35, 1.099)))
+sp1_thread = st(cone(0.027, 0.03, 0.08, segs=12, at=(-0.15, 0.35, 1.16)))
+sp1_hex = sd(cyl(0.046, 0.045, segs=6, axis=z, at=(-0.15, 0.35, 1.222)))
+sp1_insulator = ch(cone(0.038, 0.03, 0.14, segs=12, at=(-0.15, 0.35, 1.32)))
+sp1_terminal = st(cyl(0.014, 0.04, segs=8, axis=z, at=(-0.15, 0.35, 1.412)))
+sp1_electrode = sd(cyl(0.009, 0.045, segs=6, axis=z, at=(-0.15, 0.35, 1.099)))
+sp2_thread = st(cone(0.027, 0.03, 0.08, segs=12, at=(0.35, 0.35, 1.16)))
+sp2_hex = sd(cyl(0.046, 0.045, segs=6, axis=z, at=(0.35, 0.35, 1.222)))
+sp2_insulator = ch(cone(0.038, 0.03, 0.14, segs=12, at=(0.35, 0.35, 1.32)))
+sp2_terminal = st(cyl(0.014, 0.04, segs=8, axis=z, at=(0.35, 0.35, 1.412)))
+sp2_electrode = sd(cyl(0.009, 0.045, segs=6, axis=z, at=(0.35, 0.35, 1.099)))
+sp3_thread = st(cone(0.027, 0.03, 0.08, segs=12, at=(0.85, 0.35, 1.16)))
+sp3_hex = sd(cyl(0.046, 0.045, segs=6, axis=z, at=(0.85, 0.35, 1.222)))
+sp3_insulator = ch(cone(0.038, 0.03, 0.14, segs=12, at=(0.85, 0.35, 1.32)))
+sp3_terminal = st(cyl(0.014, 0.04, segs=8, axis=z, at=(0.85, 0.35, 1.412)))
+sp3_electrode = sd(cyl(0.009, 0.045, segs=6, axis=z, at=(0.85, 0.35, 1.099)))
+group("f05_plug", [
+  "sp0_thread", "sp0_hex", "sp0_insulator", "sp0_terminal", "sp0_electrode",
+  "sp1_thread", "sp1_hex", "sp1_insulator", "sp1_terminal", "sp1_electrode",
+  "sp2_thread", "sp2_hex", "sp2_insulator", "sp2_terminal", "sp2_electrode",
+  "sp3_thread", "sp3_hex", "sp3_insulator", "sp3_terminal", "sp3_electrode"
+])

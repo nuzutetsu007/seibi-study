@@ -1,24 +1,23 @@
 /**
  * chassis-03 ホイールとタイヤ（车轮与轮胎）
  *
- * 3D 内容：低多边形轮胎 / 轮辋（共享 helper createDetailedWheel）+ 胎面花纹块 +
- * 剖面结构（空气 / カーカス / ビード）+ 空気圧ゲージ + 偏摩耗标记 + ホイール・バランス块。
+ * 3D 内容：低多边形轮胎 / 轮辋 / 胎面花纹块 / 剖面结构（空气・カーカス・ビード）/
+ * 偏摩耗标记 / ホイール・バランス块は Sculta モデル（models/scenes/chassis-03.sculta）。
+ * three.js 側はその回転・表示切替と、空気圧ゲージ・说明板（CanvasTexture）だけを持つ。
  * 文案只复述单元正文（轮胎构造 / 气压点检 / 偏摩耗 / 螺母星形紧固 / ホイール・バランス）。
  */
-import * as THREE from 'three';
 import {
   createGauge,
   createMaterials,
   createPlate,
-  createPlatform,
   defineScene,
   disposeMaterials,
   disposeObject,
+  loadScultaModel,
   type SceneDefinition,
   type SceneInstance,
   type SceneParams,
 } from '../../kit';
-import { createDetailedWheel } from './chassis-b';
 
 /** 车轮中心（地面 y = 0） */
 const WHEEL_CX = -0.45;
@@ -193,26 +192,59 @@ const scene: SceneDefinition = defineScene({
     },
   ],
 
-  build(): SceneInstance {
+  async build(ctx): Promise<SceneInstance> {
     const mats = createMaterials();
-    const root = new THREE.Group();
-    root.name = 'chassis-03-root';
 
-    root.add(createPlatform({ width: 4.8, depth: 3.2 }));
-
-    /* ---------------- 车轮（轮胎 / 胎面 / 胎侧 / 轮辋 / 剖面） ---------------- */
-    const wheel = createDetailedWheel({
-      radius: WHEEL_R,
-      width: WHEEL_W,
+    /* ---------------- Sculta モデル（工位 + 車輪） ---------------- */
+    const model = await loadScultaModel('chassis-03', {
       mats,
-      treadBlocks: 16,
-      rimSpokes: 5,
-      section: true,
-      wear: true,
-      balanceWeight: true,
+      rootName: 'chassis-03-root',
+      bindings: {
+        wheel_spin: { noPartId: true, pivot: [WHEEL_CX, WHEEL_CY, 0] },
+        wheel_tire: { partId: 'tire' },
+        wheel_tread: { partId: 'tread' },
+        wheel_sidewall: { partId: 'sidewall' },
+        wheel_rim: { partId: 'wheel' },
+        wheel_nuts: { partId: 'wheel-nut' },
+        wheel_balance: { partId: 'balance-weight' },
+        wheel_cutaway: { noPartId: true },
+        wheel_carcass: { partId: 'carcass' },
+        wheel_bead: { partId: 'bead' },
+        wheel_wear: { partId: 'tread' },
+      },
+      hotspots: ctx.hotspots,
     });
-    wheel.group.position.set(WHEEL_CX, WHEEL_CY, 0);
-    root.add(wheel.group);
+    const root = model.root;
+
+    /* ---------------- 車輪のハンドル（回転 / 断面 / 偏摩耗） ---------------- */
+    const spin = model.find('wheel_spin');
+    const tire = model.find('wheel_tire');
+    const tread = model.find('wheel_tread');
+    const sidewall = model.find('wheel_sidewall');
+    const cutawayGroup = model.find('wheel_cutaway');
+    const wearPatch = model.find('wheel_wear');
+
+    let cutawayOn = false;
+    let wearOn = false;
+    const applyVisibility = (): void => {
+      cutawayGroup.visible = cutawayOn;
+      tire.visible = !cutawayOn;
+      tread.visible = !cutawayOn;
+      sidewall.visible = !cutawayOn;
+      wearPatch.visible = wearOn && !cutawayOn;
+    };
+    const setCutaway = (on: boolean): void => {
+      if (on === cutawayOn) return;
+      cutawayOn = on;
+      applyVisibility();
+    };
+    const setWear = (on: boolean): void => {
+      if (on === wearOn) return;
+      wearOn = on;
+      applyVisibility();
+    };
+    // 初期状態（断面オフ・偏摩耗オフ）を必ず当てる
+    applyVisibility();
 
     /* ---------------- 空気圧ゲージ ---------------- */
     const gauge = createGauge({
@@ -257,13 +289,13 @@ const scene: SceneDefinition = defineScene({
       const cutaway = Boolean(params.cutaway);
       const wear = Boolean(params.wear) || pressure < 35;
 
-      wheel.setCutaway(cutaway);
-      wheel.setWear(wear);
+      setCutaway(cutaway);
+      setWear(wear);
 
       // 回転：走行速度から角速度を求める（見やすさのため表示は減速）
       if (_dt > 0 && speed > 0) {
         phase -= _dt * ((speed / 3.6) / WHEEL_R) * 0.3;
-        wheel.spin.rotation.z = phase;
+        spin.rotation.z = phase;
       }
 
       gauge.update(pressure);

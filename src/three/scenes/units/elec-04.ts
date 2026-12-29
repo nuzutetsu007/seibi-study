@@ -7,33 +7,24 @@
  */
 import * as THREE from 'three';
 import {
-  createBattery,
-  createBoxMesh,
   createCylinderMesh,
   createFlow,
   createGauge,
+  createGlowMaterial,
   createMaterials,
-  createMotor,
   createPlate,
-  createPlatform,
   defineScene,
   disposeMaterials,
   disposeObject,
+  forEachMaterial,
+  loadScultaModel,
   setPartId,
   type SceneDefinition,
   type SceneInstance,
   type SceneParams,
+  type Vec3Tuple,
 } from '../../kit';
-import {
-  createFuse,
-  createGroundLug,
-  createIndicator,
-  createLampUnit,
-  createRelay,
-  createRocker,
-  createWire,
-} from './elec-b/electrical';
-import type { Vec3Tuple } from '../../kit';
+import { createIndicator, createLampUnit } from './elec-b/electrical';
 
 /* ---------------- 板上的走线路径（root 局部坐标，线束与流动共用） ---------------- */
 const PATH_SUPPLY: Vec3Tuple[] = [
@@ -310,34 +301,60 @@ const scene: SceneDefinition = defineScene({
     },
   ],
 
-  build(): SceneInstance {
+  async build(ctx): Promise<SceneInstance> {
     const mats = createMaterials();
-    const root = new THREE.Group();
-    root.name = 'elec-04-root';
 
-    root.add(createPlatform({ width: 6, depth: 3.6 }));
+    /* ---------------- 自定义材质（配线 / ロッカー表示灯） ---------------- */
+    const wireRedMat = new THREE.MeshStandardMaterial({ color: 0xb0392f, metalness: 0.2, roughness: 0.65 });
+    const wireBlackMat = new THREE.MeshStandardMaterial({ color: 0x1d2229, metalness: 0.2, roughness: 0.7 });
+    const wireAmberMat = new THREE.MeshStandardMaterial({ color: 0xb9862f, metalness: 0.25, roughness: 0.6 });
+    const rockerMats = {
+      rocker_mark_cyan: createGlowMaterial(0x58c4dc, 0.05),
+      rocker_mark_amber: createGlowMaterial(0xffa524, 0.05),
+      rocker_mark_green: createGlowMaterial(0x4ade80, 0.05),
+    };
+    const customMats = { wire_red: wireRedMat, wire_black: wireBlackMat, wire_amber: wireAmberMat, ...rockerMats };
 
-    /* ---------------- 配線ボード（背板） ---------------- */
-    root.add(createBoxMesh([5.2, 2.6, 0.08], mats.bench, { position: [0, 1.75, -1.02], name: 'wire-board' }));
-    for (const sx of [-1, 1]) {
-      root.add(
-        createBoxMesh([0.12, 0.46, 0.12], mats.darkMetal, {
-          position: [sx * 2.2, 0.23, -1.02],
-          name: 'board-leg',
-        }),
-      );
-    }
+    /* ---------------- Sculta 模型：配線板 + 灯组 + ヒューズ/リレー/スイッチ + ワイパ ---------------- */
+    const model = await loadScultaModel('elec-04', {
+      mats,
+      rootName: 'elec-04-root',
+      materials: customMats,
+      bindings: {
+        headlamp: 'headlamp',
+        tail_lamp: 'tail-lamp',
+        turn_signal: 'turn-signal',
+        fuse: 'fuse',
+        relay: 'relay',
+        armature: { pivot: [0.15, 1.58, -0.9], noPartId: true },
+        switch: 'switch',
+        rocker_light: { pivot: [-0.3, 0.98, -0.81], noPartId: true },
+        rocker_hazard: { pivot: [0, 0.98, -0.81], noPartId: true },
+        rocker_wiper: { pivot: [0.3, 0.98, -0.81], noPartId: true },
+        flasher: 'flasher',
+        battery: 'battery',
+        ground: 'ground',
+        wiper: 'wiper',
+        wiper_motor: { pivot: [1.4, 0.69, -0.88], noPartId: true },
+        wiper_arm_a: { pivot: [2.06, 0.66, -0.85], noPartId: true },
+        wiper_arm_b: { pivot: [1.7, 0.66, -0.85], noPartId: true },
+      },
+      hotspots: ctx.hotspots,
+    });
+    const root = model.root;
+    const relayArmature = model.find('armature');
+    const rockerLight = model.find('rocker_light');
+    const rockerHazard = model.find('rocker_hazard');
+    const rockerWiper = model.find('rocker_wiper');
+    const wiperMotor = model.find('wiper_motor');
+    const wiperArms = [model.find('wiper_arm_a'), model.find('wiper_arm_b')];
 
-    /* ---------------- 前部灯组（右）：前照灯 + 車幅灯 + ターンシグナル ---------------- */
-    root.add(createBoxMesh([1.0, 0.86, 0.05], mats.steelDark, { position: [1.88, 1.86, -0.94], name: 'front-panel' }));
-    const headGroup = new THREE.Group();
-    headGroup.name = 'front-lamps';
+    /* ---------------- 灯具（动态发光，three.js 侧；ベゼル / パネルは Sculta） ---------------- */
     const headlamps = [
       createLampUnit({
         color: 0xfff2d0,
         radius: 0.135,
         intensity: 2.8,
-        housingMaterial: mats.chrome,
         position: [1.68, 2.06, -0.88],
         name: 'headlamp-left',
       }),
@@ -345,7 +362,6 @@ const scene: SceneDefinition = defineScene({
         color: 0xfff2d0,
         radius: 0.135,
         intensity: 2.8,
-        housingMaterial: mats.chrome,
         position: [2.08, 2.06, -0.88],
         name: 'headlamp-right',
       }),
@@ -355,7 +371,6 @@ const scene: SceneDefinition = defineScene({
         color: 0xffe2a0,
         radius: 0.055,
         intensity: 1.6,
-        housingMaterial: mats.steelDark,
         position: [1.68, 1.66, -0.88],
         name: 'position-lamp-left',
       }),
@@ -363,43 +378,21 @@ const scene: SceneDefinition = defineScene({
         color: 0xffe2a0,
         radius: 0.055,
         intensity: 1.6,
-        housingMaterial: mats.steelDark,
         position: [2.08, 1.66, -0.88],
         name: 'position-lamp-right',
       }),
     ];
-    for (const lamp of [...headlamps, ...positionLamps]) headGroup.add(lamp.group);
-    setPartId(headGroup, 'headlamp');
-    root.add(headGroup);
-
-    const turnFront = new THREE.Group();
-    turnFront.name = 'turn-front';
-    turnFront.position.set(1.47, 1.86, -0.9);
     const turnLamps = [
-      createLampUnit({ color: 0xffa524, radius: 0.06, intensity: 2.4, housingMaterial: mats.steelDark, name: 'turn-front-left' }),
-      createLampUnit({
-        color: 0xffa524,
-        radius: 0.06,
-        intensity: 2.4,
-        housingMaterial: mats.steelDark,
-        position: [0.82, 0, 0],
-        name: 'turn-front-right',
-      }),
+      createLampUnit({ color: 0xffa524, radius: 0.06, intensity: 2.4, position: [1.47, 1.86, -0.9], name: 'turn-f-l' }),
+      createLampUnit({ color: 0xffa524, radius: 0.06, intensity: 2.4, position: [2.29, 1.86, -0.9], name: 'turn-f-r' }),
+      createLampUnit({ color: 0xffa524, radius: 0.055, intensity: 2.4, position: [-2.33, 1.86, -0.9], name: 'turn-r-l' }),
+      createLampUnit({ color: 0xffa524, radius: 0.055, intensity: 2.4, position: [-1.43, 1.86, -0.9], name: 'turn-r-r' }),
     ];
-    for (const lamp of turnLamps) turnFront.add(lamp.group);
-    setPartId(turnFront, 'turn-signal');
-    root.add(turnFront);
-
-    /* ---------------- 後部灯组（左）：テールランプ + ストップランプ + ターンシグナル ---------------- */
-    root.add(createBoxMesh([1.0, 0.86, 0.05], mats.steelDark, { position: [-1.88, 1.86, -0.94], name: 'rear-panel' }));
-    const rearGroup = new THREE.Group();
-    rearGroup.name = 'rear-lamps';
     const tailLamps = [
       createLampUnit({
         color: 0xff3b2f,
         radius: 0.085,
         intensity: 2.0,
-        housingMaterial: mats.chrome,
         position: [-2.08, 2.06, -0.88],
         name: 'tail-left',
       }),
@@ -407,7 +400,6 @@ const scene: SceneDefinition = defineScene({
         color: 0xff3b2f,
         radius: 0.085,
         intensity: 2.0,
-        housingMaterial: mats.chrome,
         position: [-1.68, 2.06, -0.88],
         name: 'tail-right',
       }),
@@ -418,7 +410,6 @@ const scene: SceneDefinition = defineScene({
         shape: 'rect',
         size: [0.26, 0.13],
         intensity: 3.4,
-        housingMaterial: mats.chrome,
         position: [-2.08, 1.66, -0.88],
         name: 'stop-left',
       }),
@@ -427,218 +418,124 @@ const scene: SceneDefinition = defineScene({
         shape: 'rect',
         size: [0.26, 0.13],
         intensity: 3.4,
-        housingMaterial: mats.chrome,
         position: [-1.68, 1.66, -0.88],
         name: 'stop-right',
       }),
     ];
-    for (const lamp of [...tailLamps, ...stopLamps]) rearGroup.add(lamp.group);
-    setPartId(rearGroup, 'tail-lamp');
-    root.add(rearGroup);
-
-    const turnRear = new THREE.Group();
-    turnRear.name = 'turn-rear';
-    turnRear.position.set(-2.33, 1.86, -0.9);
-    for (const lamp of [
-      createLampUnit({ color: 0xffa524, radius: 0.055, intensity: 2.4, housingMaterial: mats.steelDark, name: 'turn-rear-left' }),
-      createLampUnit({
-        color: 0xffa524,
-        radius: 0.055,
-        intensity: 2.4,
-        housingMaterial: mats.steelDark,
-        position: [0.9, 0, 0],
-        name: 'turn-rear-right',
-      }),
-    ]) {
-      turnLamps.push(lamp);
-      turnRear.add(lamp.group);
+    for (const lamp of [...headlamps, ...positionLamps]) {
+      setPartId(lamp.group, 'headlamp');
+      root.add(lamp.group);
     }
-    setPartId(turnRear, 'turn-signal');
-    root.add(turnRear);
-
-    /* ---------------- ヒューズボックス ---------------- */
-    const fuseBox = new THREE.Group();
-    fuseBox.name = 'fuse-box';
-    fuseBox.position.set(0, 2.02, -0.9);
-    fuseBox.add(createBoxMesh([0.96, 0.46, 0.14], mats.plastic, { name: 'fuse-box-body' }));
-    fuseBox.add(createBoxMesh([0.9, 0.04, 0.03], mats.copper, { position: [0, -0.19, 0.08], name: 'fuse-busbar' }));
-    const fuseHead = createFuse({
-      length: 0.26,
-      radius: 0.05,
-      capMaterial: mats.copper,
-      filamentColor: 0xffb84d,
-      position: [-0.3, 0.0, 0.09],
-      name: 'fuse-headlamp',
-    });
-    const fuseTail = createFuse({
-      length: 0.26,
-      radius: 0.045,
-      capMaterial: mats.copper,
-      filamentColor: 0xff8a5c,
-      position: [0, 0.0, 0.09],
-      name: 'fuse-tail',
-    });
-    const fuseWiper = createFuse({
-      length: 0.26,
-      radius: 0.045,
-      capMaterial: mats.copper,
-      filamentColor: 0x8ad8ff,
-      position: [0.3, 0.0, 0.09],
-      name: 'fuse-wiper',
-    });
-    fuseBox.add(fuseHead.group, fuseTail.group, fuseWiper.group);
-    for (const fx of [-0.3, 0, 0.3]) {
-      for (const fy of [-0.155, 0.155]) {
-        fuseBox.add(
-          createBoxMesh([0.13, 0.03, 0.05], mats.copper, { position: [fx, fy, 0.075], name: 'fuse-clip' }),
-        );
-      }
+    for (const lamp of turnLamps) {
+      setPartId(lamp.group, 'turn-signal');
+      root.add(lamp.group);
     }
-    setPartId(fuseBox, 'fuse');
-    root.add(fuseBox);
+    for (const lamp of [...tailLamps, ...stopLamps]) {
+      setPartId(lamp.group, 'tail-lamp');
+      root.add(lamp.group);
+    }
 
-    /* ---------------- リレー ---------------- */
-    const relay = createRelay({
-      coilMaterial: mats.copper,
-      metalMaterial: mats.steel,
-      coverMaterial: mats.glass,
-      position: [0, 1.48, -0.84],
-      name: 'relay',
+    const flasherLed = createIndicator({
+      color: 0xffa524,
+      radius: 0.045,
+      intensity: 2.4,
+      position: [-0.9, 1.01, -0.8],
+      name: 'flasher-led',
     });
-    setPartId(relay.group, 'relay');
-    root.add(relay.group);
+    setPartId(flasherLed.group, 'flasher');
+    root.add(flasherLed.group);
 
-    /* ---------------- スイッチパネル ---------------- */
-    const switchPanel = new THREE.Group();
-    switchPanel.name = 'switch-panel';
-    switchPanel.position.set(0, 0.95, -0.86);
-    switchPanel.add(createBoxMesh([1.0, 0.32, 0.08], mats.steelDark, { name: 'switch-plate' }));
-    const lightSwitch = createRocker({
-      position: [-0.3, 0.03, 0.05],
-      bodyMaterial: mats.plastic,
-      lightColor: 0x58c4dc,
-      name: 'rocker-light',
+    /* ---------------- リレー：コイル（动态发光）＋ 接点火花 ---------------- */
+    const relayCoilMat = createGlowMaterial(0xc07a3a, 0.15);
+    const relayCoil = createCylinderMesh(0.075, 0.075, 0.2, relayCoilMat, {
+      rotation: [Math.PI / 2, 0, 0],
+      position: [-0.1, 1.46, -0.84],
+      radialSegments: 16,
+      name: 'relay-coil',
     });
-    const hazardSwitch = createRocker({
-      position: [0, 0.03, 0.05],
-      width: 0.13,
-      bodyMaterial: mats.plastic,
-      lightColor: 0xffa524,
-      name: 'rocker-hazard',
-    });
-    const wiperSwitch = createRocker({
-      position: [0.3, 0.03, 0.05],
-      bodyMaterial: mats.plastic,
-      lightColor: 0x4ade80,
-      name: 'rocker-wiper',
-    });
-    switchPanel.add(lightSwitch.group, hazardSwitch.group, wiperSwitch.group);
-    setPartId(switchPanel, 'switch');
-    root.add(switchPanel);
-
-    /* ---------------- フラッシャ（点滅器） ---------------- */
-    const flasherGroup = new THREE.Group();
-    flasherGroup.name = 'flasher';
-    flasherGroup.position.set(-0.9, 0.95, -0.88);
-    flasherGroup.add(createBoxMesh([0.22, 0.26, 0.12], mats.plastic, { name: 'flasher-body' }));
-    flasherGroup.add(
-      createCylinderMesh(0.05, 0.05, 0.06, mats.copper, { rotation: [Math.PI / 2, 0, 0], position: [0, -0.06, 0.05], radialSegments: 12, name: 'flasher-can' }),
+    setPartId(relayCoil, 'relay');
+    root.add(relayCoil);
+    const relaySpark = new THREE.Mesh(
+      new THREE.SphereGeometry(0.028, 10, 8),
+      createGlowMaterial(0xffe28a, 2.4),
     );
-    const flasherLed = createIndicator({ color: 0xffa524, radius: 0.045, intensity: 2.4, position: [0, 0.06, 0.08], name: 'flasher-led' });
-    flasherGroup.add(flasherLed.group);
-    setPartId(flasherGroup, 'flasher');
-    root.add(flasherGroup);
+    relaySpark.name = 'relay-spark';
+    relaySpark.position.set(0.15, 1.41, -0.82);
+    setPartId(relaySpark, 'relay');
+    root.add(relaySpark);
+    let relayState = 0;
 
-    /* ---------------- バッテリ（電源） ---------------- */
-    const battery = createBattery({
-      width: 0.42,
-      height: 0.3,
-      depth: 0.28,
-      material: mats.plastic,
-      terminalMaterial: mats.copper,
-      name: 'battery',
-    });
-    battery.position.set(-1.05, 0, 0.45);
-    battery.rotation.y = -0.25;
-    setPartId(battery, 'battery');
-    root.add(battery);
+    /* ---------------- ヒューズ灯丝（溶断で縮む・暗くなる，three.js 侧） ---------------- */
+    const makeFilament = (color: number, radius: number, position: Vec3Tuple) => {
+      const mat = createGlowMaterial(color, 1.4);
+      const mesh = createCylinderMesh(radius * 0.22, radius * 0.22, 0.156, mat, {
+        radialSegments: 6,
+        position,
+        name: 'filament',
+      });
+      setPartId(mesh, 'fuse');
+      root.add(mesh);
+      let blown = false;
+      return {
+        setBlown(next: boolean): void {
+          if (next === blown) return;
+          blown = next;
+          if (blown) {
+            mesh.scale.set(1, 0.42, 1);
+            mesh.position.set(position[0] + radius * 0.45, position[1] - 0.0416, position[2]);
+          } else {
+            mesh.scale.set(1, 1, 1);
+            mesh.position.set(position[0], position[1], position[2]);
+          }
+          forEachMaterial(mesh, (m) => {
+            const std = m as THREE.MeshStandardMaterial;
+            if ('emissiveIntensity' in std) std.emissiveIntensity = blown ? 0.15 : 1.4;
+            if (std.color) std.color.setHex(blown ? 0x4a2b2b : color);
+          });
+        },
+      };
+    };
+    const fuseHead = makeFilament(0xffb84d, 0.05, [-0.3, 2.02, -0.81]);
+    makeFilament(0xff8a5c, 0.045, [0, 2.02, -0.81]);
+    makeFilament(0x8ad8ff, 0.045, [0.3, 2.02, -0.81]);
 
-    /* ---------------- ボデーアース（接地） ---------------- */
-    const ground = createGroundLug(mats.steel, [-1.28, 0.88, -0.92]);
-    setPartId(ground, 'ground');
-    root.add(ground);
+    /* ---------------- ロッカースイッチの表示灯メッシュ（材质同一性で取得） ---------------- */
+    const findMeshByMaterial = (obj: THREE.Object3D, material: THREE.Material): THREE.Mesh | null => {
+      let found: THREE.Mesh | null = null;
+      obj.traverse((child) => {
+        const mesh = child as THREE.Mesh;
+        if (found || !mesh.isMesh) return;
+        const list = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        if (list.includes(material)) found = mesh;
+      });
+      return found;
+    };
+    const rockerLightMark = findMeshByMaterial(rockerLight, rockerMats.rocker_mark_cyan);
+    const rockerHazardMark = findMeshByMaterial(rockerHazard, rockerMats.rocker_mark_amber);
+    const rockerWiperMark = findMeshByMaterial(rockerWiper, rockerMats.rocker_mark_green);
+    let rockerLightOn: boolean | null = null;
+    let rockerHazardOn: boolean | null = null;
+    let rockerWiperOn: boolean | null = null;
+    const setRocker = (
+      paddle: THREE.Object3D,
+      mark: THREE.Mesh | null,
+      on: boolean,
+      color: number,
+      prev: boolean | null,
+    ): boolean => {
+      if (prev === on) return on;
+      paddle.rotation.x = on ? 0.3 : 0;
+      if (mark) {
+        forEachMaterial(mark, (m) => {
+          const std = m as THREE.MeshStandardMaterial;
+          if ('emissiveIntensity' in std) std.emissiveIntensity = on ? 1.8 : 0.05;
+          if (std.color) std.color.setHex(on ? color : 0x3a4048);
+        });
+      }
+      return on;
+    };
 
-    /* ---------------- ワイパ（ガラス + モータ + リンク + ブレード） ---------------- */
-    const wiperGroup = new THREE.Group();
-    wiperGroup.name = 'wiper';
-    wiperGroup.position.set(1.88, 0.95, -0.9);
-    wiperGroup.add(createBoxMesh([1.0, 0.62, 0.04], mats.glass, { position: [0, 0, -0.04], name: 'windshield' }));
-    for (const fy of [-0.31, 0.31]) {
-      wiperGroup.add(createBoxMesh([1.06, 0.05, 0.05], mats.steelDark, { position: [0, fy, 0], name: 'frame-h' }));
-    }
-    for (const fx of [-0.51, 0.51]) {
-      wiperGroup.add(createBoxMesh([0.05, 0.66, 0.05], mats.steelDark, { position: [fx, 0, 0], name: 'frame-v' }));
-    }
-    const wiperMotor = createMotor({
-      radius: 0.055,
-      length: 0.15,
-      material: mats.darkMetal,
-      shaftMaterial: mats.chrome,
-      name: 'wiper-motor',
-    });
-    wiperMotor.position.set(-0.48, -0.26, 0.02);
-    wiperGroup.add(wiperMotor);
-    const wiperArms: THREE.Group[] = [];
-    for (const px of [-0.18, 0.18]) {
-      wiperGroup.add(
-        createCylinderMesh(0.035, 0.035, 0.04, mats.steel, {
-          rotation: [Math.PI / 2, 0, 0],
-          position: [px, -0.29, 0.03],
-          radialSegments: 12,
-          name: 'wiper-pivot',
-        }),
-      );
-      const arm = new THREE.Group();
-      arm.name = 'wiper-arm';
-      arm.position.set(px, -0.29, 0.05);
-      arm.rotation.z = 0.15;
-      arm.add(createBoxMesh([0.028, 0.36, 0.02], mats.steel, { position: [0, 0.18, 0], name: 'arm' }));
-      arm.add(createBoxMesh([0.05, 0.3, 0.016], mats.rubber, { position: [0, 0.2, 0.016], name: 'blade' }));
-      wiperGroup.add(arm);
-      wiperArms.push(arm);
-    }
-    root.add(wiperGroup);
-    setPartId(wiperGroup, 'wiper');
-
-    /* ---------------- 配線 ---------------- */
-    const wireRed = new THREE.MeshStandardMaterial({ color: 0xb0392f, metalness: 0.2, roughness: 0.65 });
-    const wireBlack = new THREE.MeshStandardMaterial({ color: 0x1d2229, metalness: 0.2, roughness: 0.7 });
-    const wireAmber = new THREE.MeshStandardMaterial({ color: 0xb9862f, metalness: 0.25, roughness: 0.6 });
-    const wires: [Vec3Tuple[], THREE.Material][] = [
-      [PATH_SUPPLY, wireRed],
-      [PATH_GROUND, wireBlack],
-      [PATH_FUSE_RELAY, wireRed],
-      [PATH_SWITCH_COIL, wireBlack],
-      [PATH_HEAD_A, wireRed],
-      [PATH_HEAD_B, wireRed],
-      [PATH_TAIL_A, wireRed],
-      [PATH_TAIL_B, wireRed],
-      [
-        [
-          [-1.68, 1.9, -0.92],
-          [-1.68, 1.66, -0.9],
-        ],
-        wireRed,
-      ],
-      [PATH_TURN_FRONT, wireAmber],
-      [PATH_TURN_REAR, wireAmber],
-      [PATH_WIPER, wireBlack],
-    ];
-    for (const [points, material] of wires) {
-      root.add(createWire({ points, radius: 0.018, material, tubularSegments: 36 }));
-    }
-
-    /* ---------------- 電流の流れ（粒子） ---------------- */
+    /* ---------------- 電流の流れ（Points 粒子） ---------------- */
     const flowSupply = createFlow({
       paths: [PATH_SUPPLY, PATH_FUSE_RELAY],
       color: 0xffb84d,
@@ -673,7 +570,7 @@ const scene: SceneDefinition = defineScene({
     });
     root.add(flowSupply.group, flowHead.group, flowTail.group, flowTurn.group);
 
-    /* ---------------- メータ / 説明板 ---------------- */
+    /* ---------------- メータ / 説明板（CanvasTexture） ---------------- */
     const gauge = createGauge({
       title: '前照灯回路',
       unit: 'A',
@@ -740,12 +637,24 @@ const scene: SceneDefinition = defineScene({
       flasherLed.setLevel(hazard ? blink : 0);
 
       fuseHead.setBlown(fuseBlown);
-      const relayOn = mode === 'on';
-      relay.update(dt, relayOn);
 
-      lightSwitch.setOn(mode !== 'off');
-      hazardSwitch.setOn(hazard);
-      wiperSwitch.setOn(wiperOn);
+      // リレー：コイル通電 → 衔铁吸合 → 接点閉
+      const relayOn = mode === 'on';
+      const target = relayOn ? 1 : 0;
+      relayState += (target - relayState) * Math.min(1, dt * 12);
+      if (Math.abs(target - relayState) < 0.001) relayState = target;
+      relayArmature.rotation.z = -relayState * 0.26;
+      forEachMaterial(relayCoil, (m) => {
+        const std = m as THREE.MeshStandardMaterial;
+        if ('emissiveIntensity' in std) std.emissiveIntensity = 0.1 + relayState * 1.5;
+      });
+      const sparkLevel = relayState > 0.75 && target > 0 ? 0.5 + 0.5 * Math.sin(relayState * 40) : 0;
+      relaySpark.scale.setScalar(sparkLevel > 0.05 ? 0.6 + sparkLevel * 0.6 : 0.001);
+      relaySpark.visible = sparkLevel > 0.05;
+
+      rockerLightOn = setRocker(rockerLight, rockerLightMark, mode !== 'off', 0x58c4dc, rockerLightOn);
+      rockerHazardOn = setRocker(rockerHazard, rockerHazardMark, hazard, 0xffa524, rockerHazardOn);
+      rockerWiperOn = setRocker(rockerWiper, rockerWiperMark, wiperOn, 0x4ade80, rockerWiperOn);
 
       // ワイパ：モータの回転 → リンクとギヤで往復運動
       wiperT += ((wiperOn ? 1 : 0) - wiperT) * Math.min(1, dt * 6);
@@ -808,6 +717,7 @@ const scene: SceneDefinition = defineScene({
         plate.dispose();
         relayPlate.dispose();
         disposeMaterials(mats);
+        for (const mat of Object.values(customMats)) mat.dispose();
         disposeObject(root);
       },
     };

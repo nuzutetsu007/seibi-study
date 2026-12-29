@@ -1,0 +1,191 @@
+# inspect-05 実技試験（判断等試験）の基礎 — 整備工位（Sculta-Pipe）
+# 坐标约定：sculta x = three.x, sculta y = -three.z, sculta z = three.y（单位：米）
+# 动态件（three.js）：举升机锁止杆（lift_lock）、轮挡/马凳显隐（wheel_chock_a/b、jack_stand）、
+#   作業者：保護メガネ显隐（worker_goggles）、指差呼称手臂（pointing_arm，绕 yaw 后局部 X 轴摆动）、
+#   火焰（不適切示例）、锁止指示灯（createLamp）、说明板（CanvasTexture）。
+
+# ---------------- 材质宏 ----------------
+def steel(m) = m | mat("steel", color=(0.604, 0.651, 0.698), metallic=0.85, roughness=0.35)
+def steelDark(m) = m | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+def darkMetal(m) = m | mat("darkMetal", color=(0.169, 0.204, 0.251), metallic=0.6, roughness=0.55)
+def aluminum(m) = m | mat("aluminum", color=(0.761, 0.792, 0.827), metallic=0.9, roughness=0.28)
+def chrome(m) = m | mat("chrome", color=(0.875, 0.902, 0.933), metallic=0.95, roughness=0.15)
+def rubber(m) = m | mat("rubber", color=(0.106, 0.122, 0.149), metallic=0.0, roughness=0.95)
+def plastic(m) = m | mat("plastic", color=(0.165, 0.188, 0.22), metallic=0.15, roughness=0.7)
+def copper(m) = m | mat("copper", color=(0.753, 0.478, 0.227), metallic=0.9, roughness=0.35)
+def glass(m) = m | mat("glass", color=(0.561, 0.831, 0.910), metallic=0.1, roughness=0.08, alpha=0.18)
+def warningMat(m) = m | mat("warning", color=(1.0, 0.302, 0.302), metallic=0.1, roughness=0.25, emissive=(1.0, 0.302, 0.302), emissive_strength=1.4)
+def floorMat(m) = m | mat("floor", color=(0.078, 0.102, 0.133), metallic=0.25, roughness=0.85)
+def benchMat(m) = m | mat("bench", color=(0.122, 0.153, 0.204), metallic=0.4, roughness=0.6)
+def fuelMat(m) = m | mat("fuel", color=(0.878, 0.714, 0.290), metallic=0.1, roughness=0.25, alpha=0.86, emissive=(0.878, 0.714, 0.290), emissive_strength=0.55)
+def backWall(m) = m | mat("practical_wall", color=(0.102, 0.133, 0.176), metallic=0.1, roughness=0.9)
+def fuelShell(m) = m | mat("fuel_shell", color=(0.702, 0.149, 0.118), metallic=0.25, roughness=0.55)
+def extRed(m) = m | mat("extinguisher_red", color=(0.702, 0.149, 0.118), metallic=0.25, roughness=0.5)
+def skinMat(m) = m | mat("worker_skin", color=(0.851, 0.627, 0.400), metallic=0.05, roughness=0.8)
+def jacketMat(m) = m | mat("worker_jacket", color=(0.184, 0.435, 0.561), metallic=0.1, roughness=0.6)
+def pantsMat(m) = m | mat("worker_pants", color=(0.153, 0.188, 0.227), metallic=0.1, roughness=0.75)
+def helmetMat(m) = m | mat("worker_helmet", color=(0.961, 0.773, 0.259), metallic=0.15, roughness=0.45)
+def lensMat(m) = m | mat("worker_lens", color=(0.345, 0.769, 0.863), metallic=0.3, roughness=0.1, alpha=0.8)
+
+# ---------------- 地面 + 背墙 ----------------
+floor_slab = floorMat(box(8.6, 5.6, 0.12, at=(0, 0, -0.06)))
+back_wall = backWall(box(8.6, 0.12, 3.1, at=(0, 2.75, 1.55)))
+
+# ================= 四柱举升机（x = 0.8） =================
+lift_post_0 = steelDark(box(0.14, 0.14, 1.36, at=(2.25, -0.95, 0.68)))
+lift_post_1 = steelDark(box(0.14, 0.14, 1.36, at=(2.25, 0.95, 0.68)))
+lift_post_2 = steelDark(box(0.14, 0.14, 1.36, at=(-0.65, -0.95, 0.68)))
+lift_post_3 = steelDark(box(0.14, 0.14, 1.36, at=(-0.65, 0.95, 0.68)))
+lift_base_0 = steelDark(box(0.26, 0.26, 0.06, at=(2.25, -0.95, 0.03)))
+lift_base_1 = steelDark(box(0.26, 0.26, 0.06, at=(2.25, 0.95, 0.03)))
+lift_base_2 = steelDark(box(0.26, 0.26, 0.06, at=(-0.65, -0.95, 0.03)))
+lift_base_3 = steelDark(box(0.26, 0.26, 0.06, at=(-0.65, 0.95, 0.03)))
+lift_runway_a = steel(box(3.0, 0.5, 0.1, at=(0.8, -0.5, 1.3)))
+lift_runway_b = steel(box(3.0, 0.5, 0.1, at=(0.8, 0.5, 1.3)))
+lift_crossbeam_a = steelDark(box(0.16, 1.36, 0.1, at=(2.1, 0, 1.24)))
+lift_crossbeam_b = steelDark(box(0.16, 1.36, 0.1, at=(-0.5, 0, 1.24)))
+# 锁止杆（动态：沿 z 拉出 = 未锁）
+lock_bar = warningMat(box(0.1, 0.36, 0.08, at=(2.25, -0.97, 1.0)))
+lock_pin = chrome(box(0.06, 0.06, 0.2, at=(2.25, -1.07, 1.12)))
+group("lift_lock", ["lock_bar", "lock_pin"])
+group("lift", [
+  "lift_post_0", "lift_post_1", "lift_post_2", "lift_post_3", "lift_base_0", "lift_base_1",
+  "lift_base_2", "lift_base_3", "lift_runway_a", "lift_runway_b", "lift_crossbeam_a",
+  "lift_crossbeam_b"
+])
+
+# ================= 車両（跑道台面 y = 1.35 上） =================
+car_body = steelDark(box(2.5, 1.36, 0.52, at=(0.8, 0, 1.95)))
+car_cabin = steel(box(1.36, 1.2, 0.46, at=(0.65, 0, 2.4)))
+car_windshield = glass(box(0.04, 1.08, 0.3, at=(1.34, 0, 2.41)))
+car_window_a = glass(box(1.14, 0.04, 0.3, at=(0.65, -0.605, 2.41)))
+car_window_b = glass(box(1.14, 0.04, 0.3, at=(0.65, 0.605, 2.41)))
+_car_wheel_at = [(1.6, -0.6, 1.65), (1.6, 0.6, 1.65), (0.0, -0.6, 1.65), (0.0, 0.6, 1.65)]
+_cwheel_tire = rubber(cyl(0.3, 0.18, segs=24, axis=y))
+inst(_cwheel_tire, at=_car_wheel_at, group="car")
+_cwheel_rim = aluminum(cyl(0.186, 0.1512, segs=20, axis=y))
+inst(_cwheel_rim, at=_car_wheel_at, group="car")
+_cwheel_lip = steelDark(cyl(0.18975, 0.162, segs=18, axis=y))
+inst(_cwheel_lip, at=_car_wheel_at, group="car")
+_cwheel_hub = steelDark(cyl(0.06, 0.1836, segs=14, axis=y))
+inst(_cwheel_hub, at=_car_wheel_at, group="car")
+group("car", ["car_body", "car_cabin", "car_windshield", "car_window_a", "car_window_b"])
+
+# ================= ジャッキ作業区：轮胎 + 轮挡 + 千斤顶 + 马凳 =================
+tire_a = rubber(cyl(0.36, 0.24, segs=24, axis=y, at=(-3.0, -0.6, 0.36)))
+tire_rim = aluminum(cyl(0.2232, 0.2016, segs=20, axis=y, at=(-3.0, -0.6, 0.36)))
+tire_lip = steelDark(cyl(0.2277, 0.216, segs=18, axis=y, at=(-3.0, -0.6, 0.36)))
+tire_hub = steelDark(cyl(0.072, 0.2448, segs=14, axis=y, at=(-3.0, -0.6, 0.36)))
+
+# 輪止め A（位于 (-3.45, 0, 0.6)）
+chock_a_base = rubber(box(0.34, 0.26, 0.05, at=(-3.45, -0.6, 0.025)))
+chock_a_wedge = rubber(box(0.3, 0.24, 0.05) | rot(0, -42.9718, 0) | move(-3.4, -0.6, 0.09))
+chock_a_strip = warningMat(box(0.1, 0.2, 0.03) | rot(0, -42.9718, 0) | move(-3.33, -0.6, 0.13))
+group("wheel_chock_a", ["chock_a_base", "chock_a_wedge", "chock_a_strip"])
+
+# 輪止め B（位于 (-2.55, 0, 0.6)，绕 Y 旋转 180°）
+chock_b_base = rubber(box(0.34, 0.26, 0.05, at=(-2.55, -0.6, 0.025)))
+chock_b_wedge = rubber(box(0.3, 0.24, 0.05) | rot(0, -42.9718, 0) | rot(0, 0, 180) | move(-2.6, -0.6, 0.09))
+chock_b_strip = warningMat(box(0.1, 0.2, 0.03) | rot(0, -42.9718, 0) | rot(0, 0, 180) | move(-2.67, -0.6, 0.13))
+group("wheel_chock_b", ["chock_b_base", "chock_b_wedge", "chock_b_strip"])
+
+# 千斤顶（floor jack，位于 (-2.05, 0, 0.75)）
+fj_base = steelDark(box(0.62, 0.36, 0.07, at=(-2.05, -0.75, 0.035)))
+fj_wheel_0 = rubber(cyl(0.045, 0.04, segs=10, axis=y, at=(-2.29, -0.56, 0.045)))
+fj_wheel_1 = rubber(cyl(0.045, 0.04, segs=10, axis=y, at=(-2.29, -0.94, 0.045)))
+fj_wheel_2 = rubber(cyl(0.045, 0.04, segs=10, axis=y, at=(-1.81, -0.56, 0.045)))
+fj_wheel_3 = rubber(cyl(0.045, 0.04, segs=10, axis=y, at=(-1.81, -0.94, 0.045)))
+fj_body = steel(cone(0.08, 0.07, 0.34, at=(-2.13, -0.75, 0.28)))
+fj_saddle = steel(box(0.26, 0.2, 0.05, at=(-2.13, -0.75, 0.47)))
+fj_handle = steelDark(cyl(0.025, 0.62, segs=10) | rot(0, -51.5662, 0) | move(-1.71, -0.75, 0.42))
+fj_grip = rubber(cyl(0.035, 0.12, segs=10) | rot(0, -51.5662, 0) | move(-1.47, -0.75, 0.68))
+group("floor_jack", [
+  "fj_base", "fj_wheel_0", "fj_wheel_1", "fj_wheel_2", "fj_wheel_3", "fj_body", "fj_saddle",
+  "fj_handle", "fj_grip"
+])
+
+# 馬凳（A 字架，位于 (-1.4, 0, 0.4)）
+js_leg_0 = steelDark(box(0.05, 0.05, 0.56) | rot(0, -11.4592, 0) | rot(-11.4592, 0, 0) | move(-1.51, -0.52, 0.27))
+js_leg_1 = steelDark(box(0.05, 0.05, 0.56) | rot(0, 11.4592, 0) | rot(-11.4592, 0, 0) | move(-1.29, -0.52, 0.27))
+js_leg_2 = steelDark(box(0.05, 0.05, 0.56) | rot(0, -11.4592, 0) | rot(11.4592, 0, 0) | move(-1.51, -0.28, 0.27))
+js_leg_3 = steelDark(box(0.05, 0.05, 0.56) | rot(0, 11.4592, 0) | rot(11.4592, 0, 0) | move(-1.29, -0.28, 0.27))
+js_saddle = steel(box(0.34, 0.2, 0.06, at=(-1.4, -0.4, 0.57)))
+js_bar = steelDark(box(0.3, 0.16, 0.05, at=(-1.4, -0.4, 0.22)))
+group("jack_stand", ["js_leg_0", "js_leg_1", "js_leg_2", "js_leg_3", "js_saddle", "js_bar"])
+
+# ================= 作業者（yaw = 194.3239°：面向 +z 方向前方） =================
+w_boot_l = plastic(box(0.15, 0.28, 0.1) | rot(0, 0, 194.3239) | move(-1.2533, -1.534, 0.05))
+w_boot_r = plastic(box(0.15, 0.28, 0.1) | rot(0, 0, 194.3239) | move(-1.4665, -1.5885, 0.05))
+w_leg_l = pantsMat(box(0.13, 0.16, 0.52) | rot(0, 0, 194.3239) | move(-1.2531, -1.5753, 0.36))
+w_leg_r = pantsMat(box(0.13, 0.16, 0.52) | rot(0, 0, 194.3239) | move(-1.4469, -1.6247, 0.36))
+w_torso = jacketMat(cone(0.23, 0.2, 0.56, at=(-1.35, -1.6, 0.9)))
+w_head = skinMat(sphere(0.14, segs=16, at=(-1.35, -1.6, 1.38)))
+w_helmet = helmetMat(sphere(0.17, segs=16, at=(-1.35, -1.6, 1.44)) | cut(box(0.5, 0.5, 0.5, at=(-1.35, -1.6, 1.19))))
+w_left_arm = jacketMat(box(0.09, 0.11, 0.46) | rot(0, 6.876, 0) | rot(0, 0, 194.3239) | move(-1.0884, -1.5332, 0.9))
+# 保護メガネ（动态显隐）
+w_lens = lensMat(box(0.24, 0.045, 0.075) | rot(0, 0, 194.3239) | move(-1.3834, -1.4692, 1.4))
+w_temple_0 = plastic(box(0.05, 0.06, 0.04) | rot(0, 0, 194.3239) | move(-1.2647, -1.4492, 1.4))
+w_temple_1 = plastic(box(0.05, 0.06, 0.04) | rot(0, 0, 194.3239) | move(-1.4972, -1.5086, 1.4))
+group("worker_goggles", ["w_lens", "w_temple_0", "w_temple_1"])
+# 指差呼称手臂（动态：绕 yaw 后的局部 X 轴摆动；几何按旋转 0 建模）
+w_arm_upper = jacketMat(box(0.09, 0.11, 0.46, at=(-1.6116, -1.6668, 0.91)))
+w_arm_hand = skinMat(box(0.07, 0.08, 0.1, at=(-1.6116, -1.6668, 0.64)))
+w_arm_finger = skinMat(box(0.05, 0.05, 0.16, at=(-1.6116, -1.6668, 0.53)))
+group("pointing_arm", ["w_arm_upper", "w_arm_hand", "w_arm_finger"])
+group("worker", [
+  "w_boot_l", "w_boot_r", "w_leg_l", "w_leg_r", "w_torso", "w_head", "w_helmet", "w_left_arm"
+])
+
+# ================= 工具台（x = 3.05 / z = 1.05，台面 y = 0.85） =================
+tb_top = benchMat(box(1.6, 0.72, 0.08, at=(3.05, -1.05, 0.85)))
+tb_leg_a = steelDark(box(0.08, 0.08, 0.81, at=(3.77, -1.33, 0.405)))
+tb_leg_b = steelDark(box(0.08, 0.08, 0.81, at=(3.77, -0.77, 0.405)))
+tb_leg_c = steelDark(box(0.08, 0.08, 0.81, at=(2.33, -1.33, 0.405)))
+tb_leg_d = steelDark(box(0.08, 0.08, 0.81, at=(2.33, -0.77, 0.405)))
+tb_shelf = steelDark(box(1.4, 0.52, 0.05, at=(3.05, -1.05, 0.357)))
+# スパナ（yaw 28.6479°）
+tb_wrench_handle = chrome(box(0.3528, 0.021, 0.042) | rot(0, 0, 28.6479) | move(2.6153, -1.0984, 0.92))
+tb_wrench_head = chrome(box(0.0672, 0.0252, 0.1008) | rot(0, 0, 28.6479) | move(2.7806, -1.1706, 0.92))
+tb_wrench_jaw_a = chrome(box(0.042, 0.0294, 0.0252) | rot(0, 0, 28.6479) | move(2.8378, -1.1859, 0.9558))
+tb_wrench_jaw_b = chrome(box(0.042, 0.0294, 0.0252) | rot(0, 0, 28.6479) | move(2.8008, -1.1688, 0.8842))
+tb_wrench_ring = chrome(torus(0.0462, 0.0147, segs=18) | rot(90, 0, 0) | rot(0, 0, 28.6479) | move(2.5334, -1.0616, 0.92))
+# ドライバ（yaw -25.7831°）
+tb_driver_grip = plastic(cone(0.0342, 0.0418, 0.1596) | rot(0, -90, 0) | rot(0, 0, -25.7831) | move(2.9508, -0.9421, 0.92))
+tb_driver_shaft = chrome(cyl(0.00836, 0.209, segs=10) | rot(0, -90, 0) | rot(0, 0, -25.7831) | move(3.1184, -1.0231, 0.92))
+tb_driver_tip = chrome(box(0.0266, 0.00532, 0.019) | rot(0, 0, -25.7831) | move(3.2245, -1.1343, 0.92))
+# マイクロメータ（yaw 34.3775°）
+tb_mic_frame = steelDark(torus(0.09, 0.0165, segs=20) | rot(90, 0, 0) | rot(0, -90, 0) | rot(0, 0, 34.3775) | move(3.49, -1.11, 0.94))
+tb_mic_anvil = chrome(cyl(0.015, 0.042, segs=12, axis=x) | rot(0, 0, 34.3775) | move(3.5544, -1.066, 0.988))
+tb_mic_spindle = chrome(cyl(0.0135, 0.102, segs=12, axis=x) | rot(0, 0, 34.3775) | move(3.5593, -1.0626, 0.892))
+tb_mic_thimble = steelDark(cyl(0.042, 0.072, segs=16, axis=x) | rot(0, 0, 34.3775) | move(3.6138, -1.0253, 0.892))
+# 小零件托盘 + 蓄电池
+tb_tray = plastic(box(0.3, 0.2, 0.03, at=(2.97, -1.25, 0.905)))
+tb_batt_body = plastic(box(0.34, 0.2, 0.22, at=(3.55, -1.25, 1.0)))
+tb_batt_cap = plastic(box(0.3264, 0.192, 0.0264, at=(3.55, -1.25, 1.1056)))
+tb_batt_term_neg = copper(cyl(0.035, 0.08, segs=12, at=(3.448, -1.25, 1.15)))
+tb_batt_term_pos = copper(cyl(0.035, 0.08, segs=12, at=(3.652, -1.25, 1.15)))
+group("tools_bench", [
+  "tb_top", "tb_leg_a", "tb_leg_b", "tb_leg_c", "tb_leg_d", "tb_shelf",
+  "tb_wrench_handle", "tb_wrench_head", "tb_wrench_jaw_a", "tb_wrench_jaw_b", "tb_wrench_ring",
+  "tb_driver_grip", "tb_driver_shaft", "tb_driver_tip",
+  "tb_mic_frame", "tb_mic_anvil", "tb_mic_spindle", "tb_mic_thimble",
+  "tb_tray", "tb_batt_body", "tb_batt_cap", "tb_batt_term_neg", "tb_batt_term_pos"
+])
+
+# ================= 燃料罐（火気厳禁） =================
+fuel_shell_body = fuelShell(cyl(0.17, 0.46, segs=24, at=(3.9, -1.85, 0.23)))
+fuel_shell_rib_a = fuelShell(torus(0.17068, 0.00374, segs=24, at=(3.9, -1.85, 0.138)))
+fuel_shell_rib_b = fuelShell(torus(0.17068, 0.00374, segs=24, at=(3.9, -1.85, 0.322)))
+fuel_liquid = fuelMat(cyl(0.1598, 0.3243, segs=20, at=(3.9, -1.85, 0.1872)))
+group("fuel_can", ["fuel_shell_body", "fuel_shell_rib_a", "fuel_shell_rib_b", "fuel_liquid"])
+
+# ================= 灭火器 =================
+ext_body = extRed(cyl(0.1, 0.42, segs=18, at=(-0.8, 2.1, 0.21)))
+ext_shoulder = extRed(cone(0.09, 0.07, 0.08, at=(-0.8, 2.1, 0.46)))
+ext_valve = steelDark(cyl(0.03, 0.08, segs=10, at=(-0.8, 2.1, 0.53)))
+ext_gauge = steelDark(sphere(0.035, segs=10, at=(-0.78, 2.1, 0.56)))
+ext_hose = rubber(cyl(0.02, 0.2, segs=8) | rot(0, 28.6479, 0) | move(-0.69, 2.1, 0.42))
+ext_handle = steelDark(box(0.16, 0.05, 0.04, at=(-0.68, 2.1, 0.55)))
+group("extinguisher", [
+  "ext_body", "ext_shoulder", "ext_valve", "ext_gauge", "ext_hose", "ext_handle"
+])

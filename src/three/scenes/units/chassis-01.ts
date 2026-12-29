@@ -11,27 +11,18 @@
  */
 import * as THREE from 'three';
 import {
-  createBoxMesh,
   createExplode,
   createMaterials,
-  createPlatform,
   defineScene,
   disposeMaterials,
   disposeObject,
-  setPartId,
+  loadScultaModel,
   type SceneDefinition,
   type SceneInstance,
   type SceneParams,
 } from '../../kit';
-import {
-  applyCrush,
-  clamp,
-  createAnchorGroup,
-  createLadderFrame,
-  createMonocoqueShell,
-  createTruckBody,
-  createWheelSet,
-} from './chassis-a/primitives';
+
+const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
 
 /** 2 台を並べるときの z 間隔 */
 const ASSEMBLY_Z = 1.05;
@@ -222,12 +213,8 @@ const scene: SceneDefinition = defineScene({
     },
   ],
 
-  build(ctx): SceneInstance {
-    void ctx;
+  async build(ctx): Promise<SceneInstance> {
     const mats = createMaterials();
-    const root = new THREE.Group();
-    root.name = 'chassis-01-root';
-    root.add(createPlatform({ width: 3.2, depth: 4.0, thickness: 0.12, grid: false }));
 
     /** ボデー（両構造）専用マテリアル：cutaway で透過させる */
     const bodyMat = new THREE.MeshStandardMaterial({
@@ -236,128 +223,71 @@ const scene: SceneDefinition = defineScene({
       roughness: 0.5,
     });
 
-    const applyAssembly = (
-      g: THREE.Group,
-      visible: boolean,
-      targetZ: number,
-      dt: number,
-    ): void => {
+    /* ---------------- Sculta モデル（工位 + 2 台 + 車輪） ---------------- */
+    const model = await loadScultaModel('chassis-01', {
+      mats,
+      rootName: 'chassis-01-root',
+      materials: { body_shell: bodyMat },
+      bindings: {
+        // 2 台の並べ替え・退避
+        frame_assembly: { noPartId: true, pivot: [0, 0, -ASSEMBLY_Z] },
+        monocoque_assembly: { noPartId: true, pivot: [0, 0, ASSEMBLY_Z] },
+        // フレーム付ボデー側のパーツ
+        frame_parts: { partId: 'frame', pivot: [0.55, 0.56, -0.61] },
+        side_member_l: { partId: 'side-member', pivot: [-0.86, 0.44, -0.69] },
+        cross_members: { partId: 'cross-member', pivot: [-0.28, 0.42, -1.41] },
+        truck_body: { partId: 'body', pivot: [-0.62, 1.16, -1.05] },
+        bumper: { partId: 'bumper', pivot: [-1.24, 0.36, -1.05] },
+        // モノコック・ボデー側（mono_shell が骨格＝フレームを持たない）
+        mono_shell: { partId: 'monocoque', pivot: [0, 0.96, 1.05] },
+        mono_sides: { partId: 'side-body', pivot: [0.16, 0.66, 1.55] },
+        mono_side_l: { noPartId: true, pivot: [0.16, 0.66, 0.64] },
+        mono_side_r: { noPartId: true, pivot: [0.16, 0.66, 1.46] },
+        mono_crumple: { partId: 'crumple-zone', pivot: [-1.02, 0.74, 1.05] },
+        mono_front: { noPartId: true, pivot: [-0.62, 0, 1.05] },
+        mono_rear: { noPartId: true, pivot: [0.62, 0, 1.05] },
+        mono_roof: { noPartId: true, pivot: [0, 0.795, 1.05] },
+      },
+      hotspots: ctx.hotspots,
+    });
+    const root = model.root;
+
+    const frameAssembly = model.find('frame_assembly');
+    const monoAssembly = model.find('monocoque_assembly');
+    const truckBody = model.find('truck_body');
+    const bumper = model.find('bumper');
+    const monoFront = model.find('mono_front');
+    const monoRear = model.find('mono_rear');
+    const monoRoof = model.find('mono_roof');
+    const monoSideL = model.find('mono_side_l');
+    const monoSideR = model.find('mono_side_r');
+
+    const applyAssembly = (g: THREE.Object3D, visible: boolean, targetZ: number, dt: number): void => {
       if (g.visible !== visible) g.visible = visible;
       g.position.y = visible ? 0 : PARKED_Y;
       const k = dt > 0 ? Math.min(1, dt * 8) : 1;
       g.position.z += (targetZ - g.position.z) * k;
     };
 
-    /* ---------------------------------------------------------------- */
-    /* 1. フレーム付ボデー（商用車）                                      */
-    /* ---------------------------------------------------------------- */
-    const frameAssembly = new THREE.Group();
-    frameAssembly.name = 'frame-assembly';
-    frameAssembly.position.set(0, 0, -ASSEMBLY_Z);
-    root.add(frameAssembly);
-    frameAssembly.add(
-      createAnchorGroup([
-        ['frame', [0.55, 0.56, 0.44]],
-        ['side-member', [-0.86, 0.44, 0.36]],
-        ['cross-member', [-0.28, 0.42, -0.36]],
-        ['body', [-0.62, 1.16, 0.0]],
-        ['bumper', [-1.24, 0.36, 0.0]],
-      ]),
-    );
-
-    // はしご型フレーム（サイドメンバ + クロスメンバ）
-    const ladder = createLadderFrame({
-      length: 2.34,
-      width: 0.66,
-      material: mats.steelDark,
-      crossMaterial: mats.castIron,
-      crossCount: 4,
-    });
-    ladder.group.position.y = 0.28;
-    setPartId(ladder.sideMembers[0], 'side-member');
-    setPartId(ladder.crossMembers[1], 'cross-member');
-    setPartId(ladder.crossMembers[2], 'cross-member');
-    setPartId(ladder.sideMembers[1], 'frame');
-    setPartId(ladder.crossMembers[0], 'frame');
-    setPartId(ladder.crossMembers[3], 'frame');
-    frameAssembly.add(ladder.group);
-
-    // フレームの上に載せるボデー（キャブ + 荷台）
-    const truckBody = createTruckBody({
-      width: 0.86,
-      material: bodyMat,
-      trimMaterial: mats.steel,
-      glassMaterial: mats.glass,
-    });
-    truckBody.group.position.set(0, 0.40, 0);
-    setPartId(truckBody.group, 'body');
-    frameAssembly.add(truckBody.group);
-
-    // バンパ（衝撃をやわらげる）
-    const bumper = createBoxMesh([0.10, 0.14, 0.88], mats.steelDark, {
-      position: [-1.24, 0.36, 0],
-      name: 'bumper',
-    });
-    setPartId(bumper, 'bumper');
-    frameAssembly.add(bumper);
-
-    const frameWheels = createWheelSet({
-      radius: 0.22,
-      width: 0.16,
-      xFront: -0.62,
-      xRear: 0.68,
-      halfTrack: 0.44,
-      tireMaterial: mats.rubber,
-      rimMaterial: mats.steel,
-    });
-    frameAssembly.add(frameWheels.group);
-
-    /* ---------------------------------------------------------------- */
-    /* 2. モノコック・ボデー（乗用車）                                    */
-    /* ---------------------------------------------------------------- */
-    const monoAssembly = new THREE.Group();
-    monoAssembly.name = 'monocoque-assembly';
-    monoAssembly.position.set(0, 0, ASSEMBLY_Z);
-    root.add(monoAssembly);
-    monoAssembly.add(
-      createAnchorGroup([
-        ['monocoque', [0.0, 0.96, 0.0]],
-        ['side-body', [0.16, 0.66, 0.50]],
-        ['crumple-zone', [-1.02, 0.74, 0.0]],
-      ]),
-    );
-
-    const mono = createMonocoqueShell({
-      material: bodyMat,
-      trimMaterial: mats.steelDark,
-      width: 0.82,
-    });
-    setPartId(mono.group, 'monocoque');
-    setPartId(mono.front, 'crumple-zone');
-    setPartId(mono.rear, 'crumple-zone');
-    setPartId(mono.sidePanels[0], 'side-body');
-    monoAssembly.add(mono.group);
-
-    const monoWheels = createWheelSet({
-      radius: 0.30,
-      width: 0.16,
-      xFront: -0.95,
-      xRear: 0.89,
-      halfTrack: 0.46,
-      tireMaterial: mats.rubber,
-      rimMaterial: mats.steel,
-    });
-    monoAssembly.add(monoWheels.group);
+    /** 前後の潰れ具合（k: 0 = 無傷, 1 = 最大） */
+    const applyCrush = (k: number): void => {
+      const t = clamp(k, 0, 1);
+      const sx = 1 - 0.55 * t;
+      const sy = 1 - 0.16 * t;
+      const sz = 1 - 0.05 * t;
+      monoFront.scale.set(sx, sy, sz);
+      monoRear.scale.set(sx * 0.85 + 0.15, sy, sz);
+    };
 
     /* ---------------------------------------------------------------- */
     /* 分解（ボデーを持ち上げる）                                         */
     /* ---------------------------------------------------------------- */
     const explode = createExplode();
-    explode.add(truckBody.group, [0, 0.62, 0]);
+    explode.add(truckBody, [0, 0.62, 0]);
     explode.add(bumper, [-0.30, 0.06, 0]);
-    explode.add(mono.roof, [0, 0.60, 0]);
-    explode.add(mono.sidePanels[0], [0, 0.18, 0.42]);
-    explode.add(mono.sidePanels[1], [0, 0.18, -0.42]);
+    explode.add(monoRoof, [0, 0.60, 0]);
+    explode.add(monoSideL, [0, 0.18, 0.42]);
+    explode.add(monoSideR, [0, 0.18, -0.42]);
     explode.apply(0);
 
     /* ---------------------------------------------------------------- */
@@ -370,7 +300,7 @@ const scene: SceneDefinition = defineScene({
       applyAssembly(monoAssembly, type !== 'frame', type === 'monocoque' ? 0 : ASSEMBLY_Z, dt);
 
       explode.apply(clamp(Number(params.explode ?? 0) / 100, 0, 1));
-      applyCrush(mono, clamp(Number(params.impact ?? 0) / 100, 0, 1));
+      applyCrush(clamp(Number(params.impact ?? 0) / 100, 0, 1));
 
       const cutaway = Boolean(params.cutaway);
       if (cutaway !== cutawayState) {
@@ -389,6 +319,7 @@ const scene: SceneDefinition = defineScene({
       update,
       dispose(): void {
         disposeMaterials(mats);
+        bodyMat.dispose();
         disposeObject(root);
       },
     };

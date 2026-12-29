@@ -1,0 +1,221 @@
+# fuel-04 吸排気・過給・排ガス浄化 — Sculta-Pipe
+# 坐标约定：sculta x = three.x, sculta y = -three.z, sculta z = three.y（单位：米）
+# 动态件（three.js）：ターボ両翼（pivot 回転）、クランク・プーリ（pivot 回転）、
+#   ピストン ×3・吸排気バルブ ×6（pivot 昇降）、燃焼フレーム ×3、吸排気/浄化の粒子。
+
+def st(x) = x | mat("steel", color=(0.604, 0.651, 0.698), metallic=0.85, roughness=0.35)
+def sd(x) = x | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+def ci(x) = x | mat("castIron", color=(0.290, 0.318, 0.357), metallic=0.5, roughness=0.75)
+def al(x) = x | mat("aluminum", color=(0.761, 0.792, 0.827), metallic=0.9, roughness=0.28)
+def ch(x) = x | mat("chrome", color=(0.875, 0.902, 0.933), metallic=0.95, roughness=0.15)
+def cu(x) = x | mat("copper", color=(0.753, 0.478, 0.227), metallic=0.9, roughness=0.35)
+def gk(x) = x | mat("glass", color=(0.561, 0.831, 0.910), metallic=0.1, roughness=0.08, alpha=0.18)
+def cw(x) = x | mat("cutaway", color=(0.624, 0.706, 0.784), metallic=0.2, roughness=0.4, alpha=0.14)
+def pl(x) = x | mat("plastic", color=(0.165, 0.188, 0.22), metallic=0.15, roughness=0.7)
+def rb(x) = x | mat("rubber", color=(0.106, 0.122, 0.149), metallic=0.0, roughness=0.95)
+def fl(x) = x | mat("floor", color=(0.078, 0.102, 0.133), metallic=0.25, roughness=0.85)
+
+# ---------------- 地台 ----------------
+platform = fl(box(7.2, 3.8, 0.12, at=(0, 0, -0.06)))
+
+# ---------------- エア・クリーナ ----------------
+ac_pedestal = sd(cone(0.3, 0.27, 0.2, segs=16, at=(-2.7, 0.45, 0.1)))
+ac_shell = gk(cyl(0.25, 0.5, segs=18, axis=z, at=(-2.7, 0.45, 0.47)))
+ac_element = al(cyl(0.2, 0.42, segs=12, axis=z, at=(-2.7, 0.45, 0.47)))
+ac_cap = sd(cyl(0.27, 0.07, segs=18, axis=z, at=(-2.7, 0.45, 0.75)))
+ac_nut = cu(cyl(0.055, 0.07, segs=10, axis=z, at=(-2.7, 0.45, 0.82)))
+ac_horn = sd(cyl(0.1, 0.16, segs=14, axis=x, at=(-3.02, 0.45, 0.47)))
+air_in_pipe = sd(tube([
+  (-3.08, 0.45, 0.48), (-2.75, 0.52, 0.9), (-2.0, 0.7, 1.12), (-1.25, 0.75, 1.07)
+], r=0.055))
+group("f04_air_cleaner", [
+  "ac_pedestal", "ac_shell", "ac_element", "ac_cap", "ac_nut", "ac_horn", "air_in_pipe"
+])
+
+# ---------------- ターボチャージャ（コンプレッサ + タービン同軸） ----------------
+tb_shaft = ch(cyl(0.028, 0.76, segs=10, axis=x, at=(-0.9, 0.75, 1.05)))
+tb_comp_housing = gk(cyl(0.25, 0.3, segs=18, axis=x, at=(-1.17, 0.75, 1.05)))
+tb_turb_housing = cw(cyl(0.25, 0.3, segs=18, axis=x, at=(-0.63, 0.75, 1.05)))
+tb_comp_plate = sd(cyl(0.25, 0.02, segs=18, axis=x, at=(-1.0, 0.75, 1.05)))
+tb_turb_plate = sd(cyl(0.25, 0.02, segs=18, axis=x, at=(-0.8, 0.75, 1.05)))
+tb_center_housing = sd(box(0.24, 0.34, 0.32, at=(-0.9, 0.75, 1.05)))
+tb_wastegate = cu(box(0.16, 0.16, 0.12, at=(-0.6, 0.75, 1.31)))
+# コンプレッサ翼（半径 0.19 / 9 枚）+ ハブ
+cw_hub = sd(cyl(0.0608, 0.1125, segs=14, axis=x, at=(-1.17, 0.75, 1.05)))
+cw_b0 = al(box(0.133, 0.054, 0.0304) | rot(0, 0, 0) | rot(22.92, 0, 0) | move(-1.0522, 0.75, 1.05))
+cw_b1 = al(box(0.133, 0.054, 0.0304) | rot(0, -40, 0) | rot(22.92, 0, 0) | move(-1.0798, 0.75, 1.1257))
+cw_b2 = al(box(0.133, 0.054, 0.0304) | rot(0, -80, 0) | rot(22.92, 0, 0) | move(-1.1495, 0.75, 1.166))
+cw_b3 = al(box(0.133, 0.054, 0.0304) | rot(0, -120, 0) | rot(22.92, 0, 0) | move(-1.2289, 0.75, 1.152))
+cw_b4 = al(box(0.133, 0.054, 0.0304) | rot(0, -160, 0) | rot(22.92, 0, 0) | move(-1.2807, 0.75, 1.09))
+cw_b5 = al(box(0.133, 0.054, 0.0304) | rot(0, -200, 0) | rot(22.92, 0, 0) | move(-1.2807, 0.75, 1.01))
+cw_b6 = al(box(0.133, 0.054, 0.0304) | rot(0, -240, 0) | rot(22.92, 0, 0) | move(-1.2289, 0.75, 0.948))
+cw_b7 = al(box(0.133, 0.054, 0.0304) | rot(0, -280, 0) | rot(22.92, 0, 0) | move(-1.1495, 0.75, 0.934))
+cw_b8 = al(box(0.133, 0.054, 0.0304) | rot(0, -320, 0) | rot(22.92, 0, 0) | move(-1.0798, 0.75, 0.9743))
+group("comp_wheel", [
+  "cw_hub", "cw_b0", "cw_b1", "cw_b2", "cw_b3", "cw_b4", "cw_b5", "cw_b6", "cw_b7", "cw_b8"
+])
+# タービン翼（半径 0.21 / 11 枚）+ ハブ
+tw_hub = sd(cyl(0.0672, 0.125, segs=14, axis=x, at=(-0.63, 0.75, 1.05)))
+tw_b0 = st(box(0.147, 0.06, 0.0336) | rot(0, 0.0, 0) | rot(22.92, 0, 0) | move(-0.4998, 0.75, 1.05))
+tw_b1 = st(box(0.147, 0.06, 0.0336) | rot(0, -32.727, 0) | rot(22.92, 0, 0) | move(-0.5205, 0.75, 1.1204))
+tw_b2 = st(box(0.147, 0.06, 0.0336) | rot(0, -65.455, 0) | rot(22.92, 0, 0) | move(-0.5759, 0.75, 1.1684))
+tw_b3 = st(box(0.147, 0.06, 0.0336) | rot(0, -98.182, 0) | rot(22.92, 0, 0) | move(-0.6485, 0.75, 1.1789))
+tw_b4 = st(box(0.147, 0.06, 0.0336) | rot(0, -130.909, 0) | rot(22.92, 0, 0) | move(-0.7153, 0.75, 1.1484))
+tw_b5 = st(box(0.147, 0.06, 0.0336) | rot(0, -163.636, 0) | rot(22.92, 0, 0) | move(-0.7549, 0.75, 1.0867))
+tw_b6 = st(box(0.147, 0.06, 0.0336) | rot(0, -196.364, 0) | rot(22.92, 0, 0) | move(-0.7549, 0.75, 1.0133))
+tw_b7 = st(box(0.147, 0.06, 0.0336) | rot(0, -229.091, 0) | rot(22.92, 0, 0) | move(-0.7153, 0.75, 0.9516))
+tw_b8 = st(box(0.147, 0.06, 0.0336) | rot(0, -261.818, 0) | rot(22.92, 0, 0) | move(-0.6485, 0.75, 0.9211))
+tw_b9 = st(box(0.147, 0.06, 0.0336) | rot(0, -294.545, 0) | rot(22.92, 0, 0) | move(-0.5759, 0.75, 0.9316))
+tw_b10 = st(box(0.147, 0.06, 0.0336) | rot(0, -327.273, 0) | rot(22.92, 0, 0) | move(-0.5205, 0.75, 0.9796))
+group("turb_wheel", [
+  "tw_hub", "tw_b0", "tw_b1", "tw_b2", "tw_b3", "tw_b4", "tw_b5", "tw_b6", "tw_b7", "tw_b8", "tw_b9", "tw_b10"
+])
+charge_pipe = st(tube([
+  (-1.17, 0.75, 1.28), (-1.28, 0.35, 1.46), (-1.42, -0.25, 1.42), (-1.42, -0.6, 1.32)
+], r=0.05))
+down_pipe = st(tube([
+  (-0.63, 0.78, 0.82), (-0.7, 0.92, 0.58), (-0.8, 1.1, 0.5), (-0.6, 1.2, 0.52), (-0.34, 1.2, 0.52)
+], r=0.05))
+group("f04_turbo", [
+  "tb_shaft", "tb_comp_housing", "tb_turb_housing", "tb_comp_plate", "tb_turb_plate",
+  "tb_center_housing", "tb_wastegate", "charge_pipe", "down_pipe"
+])
+
+# ---------------- インタークーラ ----------------
+ic_core = al(box(0.86, 0.14, 0.52, at=(-0.9, -0.62, 1.0)))
+ic_fin_0 = sd(box(0.84, 0.17, 0.02, at=(-0.9, -0.62, 0.8)))
+ic_fin_1 = sd(box(0.84, 0.17, 0.02, at=(-0.9, -0.62, 0.9)))
+ic_fin_2 = sd(box(0.84, 0.17, 0.02, at=(-0.9, -0.62, 1.0)))
+ic_fin_3 = sd(box(0.84, 0.17, 0.02, at=(-0.9, -0.62, 1.1)))
+ic_fin_4 = sd(box(0.84, 0.17, 0.02, at=(-0.9, -0.62, 1.2)))
+ic_tank_l = sd(cyl(0.095, 0.62, segs=14, axis=z, at=(-1.42, -0.62, 1.03)))
+ic_tank_r = sd(cyl(0.095, 0.62, segs=14, axis=z, at=(-0.38, -0.62, 1.03)))
+ic_leg_l = sd(box(0.07, 0.07, 0.66, at=(-1.32, -0.62, 0.36)))
+ic_leg_r = sd(box(0.07, 0.07, 0.66, at=(-0.48, -0.62, 0.36)))
+cooled_pipe = st(tube([
+  (-0.38, -0.62, 1.3), (-0.1, -0.35, 1.32), (0.42, -0.05, 1.22), (0.72, 0.1, 1.1)
+], r=0.055))
+group("f04_intercooler", [
+  "ic_core", "ic_fin_0", "ic_fin_1", "ic_fin_2", "ic_fin_3", "ic_fin_4",
+  "ic_tank_l", "ic_tank_r", "ic_leg_l", "ic_leg_r", "cooled_pipe"
+])
+
+# ---------------- エンジン（3 気筒） ----------------
+engine_crankcase = ci(box(1.6, 0.52, 0.22, at=(1.55, 0.35, 0.31)))
+engine_stand = sd(box(1.72, 0.52, 0.2, at=(1.55, 0.35, 0.1)))
+
+# シリンダ 0（three x = 1.03）
+c0_wall = gk(cyl(0.232, 0.5, segs=18, axis=z, at=(1.03, 0.35, 0.67)))
+c0_head = sd(cyl(0.264, 0.06, segs=20, axis=z, at=(1.03, 0.35, 0.95)))
+c0_foot = ci(cyl(0.26, 0.07, segs=20, axis=z, at=(1.03, 0.35, 0.455)))
+c0_piston = al(cyl(0.19, 0.12, segs=18, axis=z, at=(1.03, 0.35, 0.61)))
+c0_ring_a = sd(torus(0.191, 0.006, segs=14) | rot(90, 0, 0) | move(1.03, 0.35, 0.6388))
+c0_ring_b = sd(torus(0.191, 0.006, segs=14) | rot(90, 0, 0) | move(1.03, 0.35, 0.5932))
+c0_rod = sd(box(0.056, 0.04, 0.108, at=(1.03, 0.35, 0.496)))
+group("piston_0", ["c0_piston", "c0_ring_a", "c0_ring_b", "c0_rod"])
+
+# シリンダ 1（three x = 1.55）
+c1_wall = gk(cyl(0.232, 0.5, segs=18, axis=z, at=(1.55, 0.35, 0.67)))
+c1_head = sd(cyl(0.264, 0.06, segs=20, axis=z, at=(1.55, 0.35, 0.95)))
+c1_foot = ci(cyl(0.26, 0.07, segs=20, axis=z, at=(1.55, 0.35, 0.455)))
+c1_piston = al(cyl(0.19, 0.12, segs=18, axis=z, at=(1.55, 0.35, 0.61)))
+c1_ring_a = sd(torus(0.191, 0.006, segs=14) | rot(90, 0, 0) | move(1.55, 0.35, 0.6388))
+c1_ring_b = sd(torus(0.191, 0.006, segs=14) | rot(90, 0, 0) | move(1.55, 0.35, 0.5932))
+c1_rod = sd(box(0.056, 0.04, 0.108, at=(1.55, 0.35, 0.496)))
+group("piston_1", ["c1_piston", "c1_ring_a", "c1_ring_b", "c1_rod"])
+
+# シリンダ 2（three x = 2.07）
+c2_wall = gk(cyl(0.232, 0.5, segs=18, axis=z, at=(2.07, 0.35, 0.67)))
+c2_head = sd(cyl(0.264, 0.06, segs=20, axis=z, at=(2.07, 0.35, 0.95)))
+c2_foot = ci(cyl(0.26, 0.07, segs=20, axis=z, at=(2.07, 0.35, 0.455)))
+c2_piston = al(cyl(0.19, 0.12, segs=18, axis=z, at=(2.07, 0.35, 0.61)))
+c2_ring_a = sd(torus(0.191, 0.006, segs=14) | rot(90, 0, 0) | move(2.07, 0.35, 0.6388))
+c2_ring_b = sd(torus(0.191, 0.006, segs=14) | rot(90, 0, 0) | move(2.07, 0.35, 0.5932))
+c2_rod = sd(box(0.056, 0.04, 0.108, at=(2.07, 0.35, 0.496)))
+group("piston_2", ["c2_piston", "c2_ring_a", "c2_ring_b", "c2_rod"])
+
+# クランク・プーリ
+crk_pulley = sd(cyl(0.16, 0.08, segs=18, axis=x, at=(0.59, 0.35, 0.321)))
+crk_hub = st(cyl(0.065, 0.1, segs=12, axis=x, at=(0.59, 0.35, 0.321)))
+crk_marker = cu(box(0.07, 0.075, 0.075, at=(0.59, 0.35, 0.421)))
+group("crank_pulley", ["crk_pulley", "crk_hub", "crk_marker"])
+
+# 吸排気バルブ（pivot 昇降）
+iv0_head = st(cone(0.054, 0.06, 0.022, segs=14, at=(1.03, 0.27, 0.908)))
+iv0_stem = st(cyl(0.017, 0.2, segs=8, axis=z, at=(1.03, 0.27, 1.02)))
+iv0_seat = sd(cyl(0.045, 0.02, segs=10, axis=z, at=(1.03, 0.27, 1.13)))
+group("iv0", ["iv0_head", "iv0_stem", "iv0_seat"])
+ev0_head = st(cone(0.0522, 0.058, 0.022, segs=14, at=(1.03, 0.43, 0.908)))
+ev0_stem = st(cyl(0.017, 0.2, segs=8, axis=z, at=(1.03, 0.43, 1.02)))
+ev0_seat = sd(cyl(0.045, 0.02, segs=10, axis=z, at=(1.03, 0.43, 1.13)))
+group("ev0", ["ev0_head", "ev0_stem", "ev0_seat"])
+
+iv1_head = st(cone(0.054, 0.06, 0.022, segs=14, at=(1.55, 0.27, 0.908)))
+iv1_stem = st(cyl(0.017, 0.2, segs=8, axis=z, at=(1.55, 0.27, 1.02)))
+iv1_seat = sd(cyl(0.045, 0.02, segs=10, axis=z, at=(1.55, 0.27, 1.13)))
+group("iv1", ["iv1_head", "iv1_stem", "iv1_seat"])
+ev1_head = st(cone(0.0522, 0.058, 0.022, segs=14, at=(1.55, 0.43, 0.908)))
+ev1_stem = st(cyl(0.017, 0.2, segs=8, axis=z, at=(1.55, 0.43, 1.02)))
+ev1_seat = sd(cyl(0.045, 0.02, segs=10, axis=z, at=(1.55, 0.43, 1.13)))
+group("ev1", ["ev1_head", "ev1_stem", "ev1_seat"])
+
+iv2_head = st(cone(0.054, 0.06, 0.022, segs=14, at=(2.07, 0.27, 0.908)))
+iv2_stem = st(cyl(0.017, 0.2, segs=8, axis=z, at=(2.07, 0.27, 1.02)))
+iv2_seat = sd(cyl(0.045, 0.02, segs=10, axis=z, at=(2.07, 0.27, 1.13)))
+group("iv2", ["iv2_head", "iv2_stem", "iv2_seat"])
+ev2_head = st(cone(0.0522, 0.058, 0.022, segs=14, at=(2.07, 0.43, 0.908)))
+ev2_stem = st(cyl(0.017, 0.2, segs=8, axis=z, at=(2.07, 0.43, 1.02)))
+ev2_seat = sd(cyl(0.045, 0.02, segs=10, axis=z, at=(2.07, 0.43, 1.13)))
+group("ev2", ["ev2_head", "ev2_stem", "ev2_seat"])
+
+# 吸排気マニホルド + 各気筒ブランチ + PCV
+im_pipe = al(tube([
+  (0.72, 0.12, 1.08), (1.05, 0.07, 1.06), (1.55, 0.06, 1.05), (2.05, 0.07, 1.06), (2.35, 0.12, 1.08)
+], r=0.058))
+em_pipe = ci(tube([
+  (2.3, 0.72, 0.86), (2.05, 0.78, 0.84), (1.55, 0.8, 0.84), (1.05, 0.8, 0.84),
+  (0.6, 0.8, 0.86), (0.1, 0.8, 0.93), (-0.35, 0.78, 1.0), (-0.56, 0.76, 1.05)
+], r=0.055))
+im_branch_0 = al(tube([(1.03, 0.09, 1.04), (1.03, 0.18, 1.01), (1.03, 0.26, 0.99)], r=0.04))
+im_branch_1 = al(tube([(1.55, 0.09, 1.04), (1.55, 0.18, 1.01), (1.55, 0.26, 0.99)], r=0.04))
+im_branch_2 = al(tube([(2.07, 0.09, 1.04), (2.07, 0.18, 1.01), (2.07, 0.26, 0.99)], r=0.04))
+em_branch_0 = ci(tube([(1.03, 0.55, 0.95), (1.03, 0.68, 0.88), (1.03, 0.78, 0.86)], r=0.04))
+em_branch_1 = ci(tube([(1.55, 0.55, 0.95), (1.55, 0.68, 0.88), (1.55, 0.78, 0.86)], r=0.04))
+em_branch_2 = ci(tube([(2.07, 0.55, 0.95), (2.07, 0.68, 0.88), (2.07, 0.78, 0.86)], r=0.04))
+pcv_pipe = rb(tube([(1.55, 0.35, 0.44), (1.32, 0.28, 0.72), (1.12, 0.1, 0.98)], r=0.02))
+pcv_valve = cu(box(0.06, 0.06, 0.08, at=(1.26, 0.24, 0.78)))
+group("f04_engine", [
+  "engine_crankcase", "engine_stand",
+  "c0_wall", "c0_head", "c0_foot",
+  "c1_wall", "c1_head", "c1_foot",
+  "c2_wall", "c2_head", "c2_foot",
+  "im_pipe", "em_pipe",
+  "im_branch_0", "im_branch_1", "im_branch_2",
+  "em_branch_0", "em_branch_1", "em_branch_2",
+  "pcv_pipe", "pcv_valve"
+])
+
+# ---------------- 三元触媒 ----------------
+cat_body = st(cyl(0.16, 0.46, segs=16, axis=x, at=(0.05, 1.2, 0.52)))
+cat_inlet = sd(cone(0.075, 0.16, 0.14, segs=16) | rot(0, 90, 0) | move(-0.25, 1.2, 0.52))
+cat_outlet = sd(cone(0.16, 0.075, 0.14, segs=16) | rot(0, 90, 0) | move(0.35, 1.2, 0.52))
+cat_band_a = cu(torus(0.165, 0.014, segs=18) | rot(0, 90, 0) | move(-0.09, 1.2, 0.52))
+cat_band_b = cu(torus(0.165, 0.014, segs=18) | rot(0, 90, 0) | move(0.19, 1.2, 0.52))
+mid_pipe = st(tube([(0.42, 1.2, 0.52), (0.6, 1.2, 0.52), (0.79, 1.2, 0.52)], r=0.05))
+group("f04_catalyst", ["cat_body", "cat_inlet", "cat_outlet", "cat_band_a", "cat_band_b", "mid_pipe"])
+
+# ---------------- DPF ----------------
+dpf_body = ci(cyl(0.18, 0.6, segs=16, axis=x, at=(1.25, 1.2, 0.52)))
+dpf_inlet = sd(cone(0.075, 0.18, 0.15, segs=16) | rot(0, 90, 0) | move(0.88, 1.2, 0.52))
+dpf_outlet = sd(cone(0.18, 0.075, 0.15, segs=16) | rot(0, 90, 0) | move(1.62, 1.2, 0.52))
+dpf_band_a = cu(torus(0.185, 0.015, segs=18) | rot(0, 90, 0) | move(1.07, 1.2, 0.52))
+dpf_band_b = cu(torus(0.185, 0.015, segs=18) | rot(0, 90, 0) | move(1.43, 1.2, 0.52))
+tail_pipe = st(tube([(1.7, 1.2, 0.52), (2.2, 1.2, 0.5), (2.8, 1.2, 0.46)], r=0.052))
+group("f04_dpf", ["dpf_body", "dpf_inlet", "dpf_outlet", "dpf_band_a", "dpf_band_b", "tail_pipe"])
+
+# ---------------- EGR ----------------
+egr_pipe = sd(tube([
+  (0.58, 0.8, 0.88), (0.24, 0.86, 1.1), (0.3, 0.5, 1.38), (0.56, 0.12, 1.32), (0.86, 0.05, 1.14)
+], r=0.035))
+egr_valve = cu(box(0.15, 0.15, 0.17, at=(0.3, 0.5, 1.44)))
+group("f04_egr", ["egr_pipe", "egr_valve"])

@@ -1,0 +1,87 @@
+# fuel-03 ジーゼル燃料噴射装置 — Sculta-Pipe
+# 坐标约定：sculta x = three.x, sculta y = -three.z, sculta z = three.y（单位：米）
+# 动态件（three.js）：タンク液面、プランジャ（pivot 昇降）、ポンプ・プーリ（pivot 回転）、
+#   ピストン（pivot 昇降）、燃焼フレーム（発光球）、噴射ミスト、黒煙、粒子。
+
+def st(x) = x | mat("steel", color=(0.604, 0.651, 0.698), metallic=0.85, roughness=0.35)
+def sd(x) = x | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+def ci(x) = x | mat("castIron", color=(0.290, 0.318, 0.357), metallic=0.5, roughness=0.75)
+def al(x) = x | mat("aluminum", color=(0.761, 0.792, 0.827), metallic=0.9, roughness=0.28)
+def ch(x) = x | mat("chrome", color=(0.875, 0.902, 0.933), metallic=0.95, roughness=0.15)
+def cu(x) = x | mat("copper", color=(0.753, 0.478, 0.227), metallic=0.9, roughness=0.35)
+def gk(x) = x | mat("glass", color=(0.561, 0.831, 0.910), metallic=0.1, roughness=0.08, alpha=0.18)
+def oi(x) = x | mat("oil", color=(0.961, 0.647, 0.141), metallic=0.1, roughness=0.25, emissive=(0.961, 0.647, 0.141), emissive_strength=0.45)
+def fl(x) = x | mat("floor", color=(0.078, 0.102, 0.133), metallic=0.25, roughness=0.85)
+def fu(x) = x | mat("fuel", color=(0.878, 0.714, 0.290), metallic=0.1, roughness=0.25, emissive=(0.878, 0.714, 0.290), emissive_strength=0.35, alpha=0.86)
+
+# ---------------- 地台 ----------------
+platform = fl(box(6.8, 3.6, 0.12, at=(0, 0, -0.06)))
+
+# ---------------- 軽油タンク ----------------
+tank_shell = sd(box(0.78, 0.52, 0.62, at=(-2.55, 0.5, 0.31)))
+tank_liquid = fu(box(0.7176, 0.4784, 1, at=(-2.55, 0.5, 0.525)))
+tank_cap = cu(cyl(0.075, 0.07, segs=12, axis=z, at=(-2.3, 0.5, 0.65)))
+
+# ---------------- 燃料フィルタ ----------------
+flt_base = sd(cone(0.2, 0.17, 0.14, segs=16, at=(-1.72, 0.5, 0.07)))
+flt_shell = gk(cyl(0.14, 0.4, segs=16, axis=z, at=(-1.72, 0.5, 0.34)))
+flt_element = oi(cyl(0.112, 0.36, segs=12, axis=z, at=(-1.72, 0.5, 0.34)))
+flt_cap = st(cyl(0.17, 0.08, segs=16, axis=z, at=(-1.72, 0.5, 0.58)))
+lp_pipe_a = sd(tube([(-2.16, 0.5, 0.2), (-1.96, 0.5, 0.34), (-1.78, 0.5, 0.62)], r=0.028))
+group("f03_supply", [
+  "tank_shell", "tank_liquid", "tank_cap",
+  "flt_base", "flt_shell", "flt_element", "flt_cap", "lp_pipe_a"
+])
+
+# ---------------- 管路（低圧管 / 高圧管） ----------------
+lp_pipe_b = sd(tube([(-1.58, 0.5, 0.24), (-1.32, 0.6, 0.3), (-1.02, 0.72, 0.36)], r=0.028))
+feed_pipe = st(tube([(-0.92, 0.72, 0.6), (-0.96, 0.68, 0.95), (-0.68, 0.62, 1.14)], r=0.032))
+hp_pipe = st(tube([
+  (0.9, 0.62, 1.14), (1.26, 0.42, 1.33), (1.62, -0.02, 1.37), (1.62, -0.12, 1.29)
+], r=0.026))
+
+# ---------------- 噴射ポンプ（高圧ポンプ + ガバナ + プーリ） ----------------
+pump_base = sd(box(0.62, 0.54, 0.14, at=(-0.72, 0.72, 0.07)))
+pump_body = st(box(0.5, 0.42, 0.42, at=(-0.72, 0.72, 0.35)))
+pump_head = sd(box(0.54, 0.44, 0.1, at=(-0.72, 0.72, 0.61)))
+plunger_a = ch(cyl(0.05, 0.18, segs=12, axis=z, at=(-0.86, 0.72, 0.73)))
+plunger_b = ch(cyl(0.05, 0.18, segs=12, axis=z, at=(-0.58, 0.72, 0.73)))
+pump_governor = cu(box(0.16, 0.2, 0.2, at=(-0.38, 0.72, 0.42)))
+pulley_disc = sd(cyl(0.16, 0.07, segs=18, axis=y, at=(-0.72, 0.47, 0.34)))
+pulley_mark = cu(box(0.09, 0.05, 0.1, at=(-0.63, 0.44, 0.40)))
+group("pump_pulley", ["pulley_disc", "pulley_mark"])
+group("f03_pump", [
+  "pump_base", "pump_body", "pump_head", "pump_governor", "lp_pipe_b", "feed_pipe"
+])
+
+# ---------------- コモンレール（蓄圧管） ----------------
+rail_tube = st(cyl(0.085, 1.7, segs=16, axis=x, at=(0.18, 0.62, 1.14)))
+rail_cap_l = sd(cyl(0.1, 0.07, segs=16, axis=x, at=(-0.69, 0.62, 1.14)))
+rail_cap_r = sd(cyl(0.1, 0.07, segs=16, axis=x, at=(1.05, 0.62, 1.14)))
+rail_sensor = cu(cyl(0.055, 0.16, segs=12, axis=z, at=(-0.7, 0.62, 1.28)))
+rail_support_l = sd(box(0.09, 0.09, 1.06, at=(-0.37, 0.62, 0.54)))
+rail_support_r = sd(box(0.09, 0.09, 1.06, at=(0.73, 0.62, 0.54)))
+group("f03_rail", [
+  "rail_tube", "rail_cap_l", "rail_cap_r", "rail_sensor", "rail_support_l", "rail_support_r"
+])
+
+# ---------------- 燃焼室（シリンダ剖面 + ピストン） ----------------
+cyl_wall = gk(cyl(0.2784, 0.56, segs=18, axis=z, at=(1.62, -0.12, 0.62)))
+cyl_head = sd(cyl(0.3168, 0.06, segs=20, axis=z, at=(1.62, -0.12, 0.93)))
+cyl_foot = ci(cyl(0.312, 0.07, segs=20, axis=z, at=(1.62, -0.12, 0.375)))
+cyl_base = ci(cone(0.36, 0.32, 0.34, segs=18, at=(1.62, -0.12, 0.17)))
+piston_body = al(cyl(0.228, 0.14, segs=18, axis=z, at=(1.62, -0.12, 0.53)))
+piston_ring_a = sd(torus(0.2292, 0.006, segs=14) | rot(90, 0, 0) | move(1.62, -0.12, 0.5636))
+piston_ring_b = sd(torus(0.2292, 0.006, segs=14) | rot(90, 0, 0) | move(1.62, -0.12, 0.5104))
+piston_rod = sd(box(0.0672, 0.048, 0.126, at=(1.62, -0.12, 0.397)))
+group("f03_piston", ["piston_body", "piston_ring_a", "piston_ring_b", "piston_rod"])
+group("f03_chamber", ["cyl_wall", "cyl_head", "cyl_foot", "cyl_base"])
+
+# ---------------- 噴射ノズル（インジェクタ） ----------------
+noz_body = st(cyl(0.085, 0.26, segs=14, axis=z, at=(1.62, -0.12, 1.10)))
+noz_connector = sd(cyl(0.05, 0.09, segs=12, axis=z, at=(1.62, -0.12, 1.27)))
+noz_tip = ch(cone(0.028, 0.055, 0.14, segs=12, at=(1.62, -0.12, 0.90)))
+noz_clamp = sd(box(0.22, 0.16, 0.05, at=(1.62, -0.12, 0.99)))
+group("f03_nozzle", ["noz_body", "noz_connector", "noz_tip", "noz_clamp"])
+
+group("f03_pipe", ["hp_pipe"])

@@ -5,29 +5,20 @@
  */
 import * as THREE from 'three';
 import {
-  createBackWall,
-  createBench,
   createMaterials,
   createPlate,
-  createPlatform,
   defineScene,
   disposeMaterials,
   disposeObject,
   forEachMaterial,
-  setPartId,
+  loadScultaModel,
   type SceneDefinition,
   type SceneInstance,
   type SceneParams,
+  type ScultaPartBinding,
 } from '../../kit';
-import {
-  SAMPLE_RACK,
-  createPaintCans,
-  createPaintPanel,
-  createSampleRack,
-  createSpecimen,
-  type PaintLayerKey,
-  type SpecimenKind,
-} from './mat-b';
+import { SAMPLE_RACK, type PaintLayerKey, type SpecimenKind } from './mat-b';
+import { clamp01 } from './mat-a/common';
 
 interface SpecimenInfo {
   kind: SpecimenKind;
@@ -176,6 +167,8 @@ const LAYER_ALL_LINES = [
 const RACK_POS = new THREE.Vector3(-1.35, 0, -1.05);
 const BENCH_POS = new THREE.Vector3(1.85, 0, -0.85);
 const BENCH_H = 0.62;
+/** 塗装層の基準 z（密着時の層表面。spread = 0 のときの位置） */
+const LAYER_START_Z: Record<PaintLayerKey, number> = { primer: 0.03, mid: 0.055, top: 0.08 };
 
 const scene: SceneDefinition = defineScene({
   id: 'mat-04',
@@ -322,50 +315,98 @@ const scene: SceneDefinition = defineScene({
     },
   ],
 
-  build(): SceneInstance {
+  async build(ctx): Promise<SceneInstance> {
     const mats = createMaterials();
-    const root = new THREE.Group();
-    root.name = 'mat-04-root';
 
-    root.add(createPlatform({ width: 7.0, depth: 4.0 }));
-    root.add(createBackWall({ width: 8.0, height: 3.2, position: [0, 1.6, -2.06] }));
+    /* ---------------- 塗装層の固有材質（層ごとに発光制御するので独立） ---------------- */
+    const paintSteelMat = new THREE.MeshStandardMaterial({ color: 0x9aa6b2, metalness: 0.85, roughness: 0.35 });
+    const paintPrimerMat = new THREE.MeshStandardMaterial({ color: 0x6f8fa8, metalness: 0.1, roughness: 0.75 });
+    const paintMidMat = new THREE.MeshStandardMaterial({ color: 0xbfc8d2, metalness: 0.1, roughness: 0.65 });
+    const paintTopMat = new THREE.MeshStandardMaterial({ color: 0x2f6fd0, metalness: 0.25, roughness: 0.3 });
+    const canMetalMat = new THREE.MeshStandardMaterial({ color: 0xc9ced6, metalness: 0.75, roughness: 0.4 });
+    const canBandMat = new THREE.MeshStandardMaterial({ color: 0x2f6fd0, metalness: 0.3, roughness: 0.5 });
+    const canCapMat = new THREE.MeshStandardMaterial({ color: 0xf5a524, metalness: 0.4, roughness: 0.4 });
+    const customMats: THREE.Material[] = [
+      paintSteelMat,
+      paintPrimerMat,
+      paintMidMat,
+      paintTopMat,
+      canMetalMat,
+      canBandMat,
+      canCapMat,
+    ];
 
-    /* ---------------- 材料样品架 ---------------- */
-    const rack = createSampleRack(mats);
-    rack.position.copy(RACK_POS);
-    root.add(rack);
+    /* ---------------- Sculta 模型：工位 + 材料样品架 + 塗装三層 + 塗料缶 ---------------- */
+    const specimenNode = (kind: SpecimenKind): string =>
+      `specimen_${kind.replace(/([A-Z])/g, '_$1').toLowerCase()}`;
+    // 層グループの原点 = 層の上端中央（followPart ラベルが上に来る）
+    const layerPivotY = BENCH_H + 0.04 + 0.04 + 0.55;
+    const bindings: Record<string, string | ScultaPartBinding> = {
+      // 試料（拡大・発光は pivot まわりにスケール）
+      ...Object.fromEntries(
+        SPECIMENS.map((s) => [
+          specimenNode(s.kind),
+          {
+            partId: s.hotspot,
+            pivot: [RACK_POS.x + s.x, SAMPLE_RACK.shelfYs[s.row === 0 ? 1 : 0], RACK_POS.z] as [number, number, number],
+          },
+        ]),
+      ),
+      // 塗装層（spread = 0.12 で焼いた位置が初期値）
+      layer_steel: { noPartId: true, pivot: [BENCH_POS.x, layerPivotY, BENCH_POS.z] },
+      layer_primer: {
+        partId: LAYER_INFO.primer.hotspot,
+        pivot: [BENCH_POS.x, layerPivotY, BENCH_POS.z + LAYER_START_Z.primer + 0.1 * 0.12],
+      },
+      layer_mid: {
+        partId: LAYER_INFO.mid.hotspot,
+        pivot: [BENCH_POS.x, layerPivotY, BENCH_POS.z + LAYER_START_Z.mid + 0.32 * 0.12],
+      },
+      layer_top: {
+        partId: LAYER_INFO.top.hotspot,
+        pivot: [BENCH_POS.x, layerPivotY, BENCH_POS.z + LAYER_START_Z.top + 0.54 * 0.12],
+      },
+      paint_cans: 'paint-can',
+    };
 
-    const specimens: { info: SpecimenInfo; group: THREE.Group }[] = [];
-    for (const info of SPECIMENS) {
-      const specimen = createSpecimen(info.kind, mats);
-      specimen.position.set(
-        RACK_POS.x + info.x,
-        SAMPLE_RACK.shelfYs[info.row === 0 ? 1 : 0],
-        RACK_POS.z,
-      );
-      setPartId(specimen, info.hotspot);
-      root.add(specimen);
-      specimens.push({ info, group: specimen });
-    }
+    const model = await loadScultaModel('mat-04', {
+      mats,
+      rootName: 'mat-04-root',
+      materials: {
+        paint_steel: paintSteelMat,
+        paint_primer: paintPrimerMat,
+        paint_mid: paintMidMat,
+        paint_top: paintTopMat,
+        can_metal: canMetalMat,
+        can_band: canBandMat,
+        can_cap: canCapMat,
+      },
+      bindings,
+      hotspots: ctx.hotspots,
+    });
+    const root = model.root;
 
-    /* ---------------- 塗装板（鋼板＋三層） ---------------- */
-    const bench = createBench({ width: 1.75, depth: 0.8, height: BENCH_H });
-    bench.position.copy(BENCH_POS);
-    root.add(bench);
+    /* ---------------- 材料样品（選択で拡大＋発光） ---------------- */
+    const specimens = SPECIMENS.map((info) => ({
+      info,
+      node: model.find<THREE.Group>(specimenNode(info.kind)),
+    }));
 
-    const panel = createPaintPanel();
-    panel.group.position.set(BENCH_POS.x, BENCH_H + 0.04, BENCH_POS.z);
-    setPartId(panel.layers.primer, LAYER_INFO.primer.hotspot);
-    setPartId(panel.layers.mid, LAYER_INFO.mid.hotspot);
-    setPartId(panel.layers.top, LAYER_INFO.top.hotspot);
-    root.add(panel.group);
+    /* ---------------- 塗装層（下塗り・中塗り・上塗り） ---------------- */
+    const steelLayer = model.find('layer_steel');
+    const coated: { node: THREE.Object3D; startZ: number }[] = [
+      { node: model.find('layer_primer'), startZ: LAYER_START_Z.primer },
+      { node: model.find('layer_mid'), startZ: LAYER_START_Z.mid },
+      { node: model.find('layer_top'), startZ: LAYER_START_Z.top },
+    ];
+    const layerMeshes: { key: 'steel' | PaintLayerKey; node: THREE.Object3D }[] = [
+      { key: 'steel', node: steelLayer },
+      { key: 'primer', node: coated[0].node },
+      { key: 'mid', node: coated[1].node },
+      { key: 'top', node: coated[2].node },
+    ];
 
-    const cans = createPaintCans(mats);
-    cans.position.set(2.55, BENCH_H + 0.04, -0.6);
-    setPartId(cans, 'paint-can');
-    root.add(cans);
-
-    /* ---------------- 説明板 ---------------- */
+    /* ---------------- 説明板（CanvasTexture，動的テキスト / ランプ） ---------------- */
     const materialPlate = createPlate({
       title: SPECIMENS[0].labelJa,
       lines: SPECIMENS[0].plateLines,
@@ -397,6 +438,36 @@ const scene: SceneDefinition = defineScene({
     });
     root.add(cautionPlate.group);
 
+    /* ---------------- 塗装層の操作 ---------------- */
+    const setSpread = (t: number): void => {
+      const s = clamp01(t);
+      steelLayer.position.z = BENCH_POS.z;
+      for (let i = 0; i < coated.length; i += 1) {
+        // 前の層ほど大きく前へ離す
+        coated[i].node.position.z = BENCH_POS.z + coated[i].startZ + (0.1 + 0.08 * i) * s + 0.14 * i * s;
+      }
+    };
+
+    const setLayerFocus = (layer: 'all' | PaintLayerKey): void => {
+      for (const item of layerMeshes) {
+        const on = layer !== 'all' && item.key === layer;
+        item.node.traverse((child) => {
+          const mesh = child as THREE.Mesh;
+          if (!mesh.isMesh) return;
+          forEachMaterial(mesh, (m) => {
+            const sm = m as THREE.MeshStandardMaterial;
+            if (sm.emissive) {
+              sm.emissive.setHex(on ? 0x58c4dc : 0x000000);
+              sm.emissiveIntensity = on ? 0.4 : 0;
+            }
+          });
+        });
+        item.node.scale.set(on ? 1.06 : 1, on ? 1.06 : 1, 1);
+      }
+    };
+
+    setSpread(0.12);
+
     /* ---------------- 帧更新 ---------------- */
     let lastMaterial = '';
     let lastLayer = '';
@@ -404,10 +475,11 @@ const scene: SceneDefinition = defineScene({
     const setSpecimenFocus = (kind: string): void => {
       for (const item of specimens) {
         const on = item.info.kind === kind;
-        item.group.scale.setScalar(on ? 1.12 : 1);
-        item.group.traverse((child) => {
+        item.node.scale.setScalar(on ? 1.12 : 1);
+        item.node.traverse((child) => {
           const mesh = child as THREE.Mesh;
-          if (!mesh.isMesh || mesh.name === 'base') return;
+          if (!mesh.isMesh) return;
+          if (mesh.name.endsWith('_base')) return; // 台座は発光させない
           forEachMaterial(mesh, (m) => {
             const sm = m as THREE.MeshStandardMaterial;
             if (sm.emissive) {
@@ -433,8 +505,8 @@ const scene: SceneDefinition = defineScene({
         rawLayer === 'primer' || rawLayer === 'mid' || rawLayer === 'top' ? rawLayer : 'all';
       if (layer !== lastLayer) {
         lastLayer = layer;
-        panel.setSpread(layer === 'all' ? 0.12 : 1);
-        panel.setFocus(layer);
+        setSpread(layer === 'all' ? 0.12 : 1);
+        setLayerFocus(layer);
         if (layer === 'all') {
           layerPlate.setText('塗装の三層構造', LAYER_ALL_LINES);
           layerPlate.setLamp('amber');
@@ -456,6 +528,7 @@ const scene: SceneDefinition = defineScene({
         layerPlate.dispose();
         cautionPlate.dispose();
         disposeMaterials(mats);
+        disposeMaterials(customMats);
         disposeObject(root);
       },
     };

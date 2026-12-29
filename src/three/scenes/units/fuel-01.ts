@@ -8,27 +8,22 @@
 import * as THREE from 'three';
 import {
   PALETTE,
-  createBackWall,
-  createBench,
-  createBoxMesh,
   createFlow,
   createGauge,
   createGlowMaterial,
   createLamp,
   createMaterials,
-  createPipe,
-  createPlatform,
   createPlate,
   defineScene,
   disposeMaterials,
   disposeObject,
   forEachMaterial,
+  loadScultaModel,
   setPartId,
   type SceneDefinition,
   type SceneInstance,
   type SceneParams,
 } from '../../kit';
-import { createCanister, createCarburetor, createFuelPump, createFuelTank, createInlineFilter, createPurgeValve } from './fuel-a/parts';
 
 /* ---------------- 油路（root 座標） ---------------- */
 
@@ -221,142 +216,31 @@ const scene: SceneDefinition = defineScene({
     },
   ],
 
-  build(ctx): SceneInstance {
-    void ctx;
+  async build(ctx): Promise<SceneInstance> {
     const mats = createMaterials();
-    const root = new THREE.Group();
-    root.name = 'fuel-01-root';
 
-    root.add(createPlatform({ width: 5.8, depth: 3.2 }));
-    root.add(createBackWall({ width: 6.0, height: 2.7, position: [0, 1.35, -1.62] }));
-
-    /* ---------------- 燃料タンク（ガラス剖面） ---------------- */
-    const tank = createFuelTank({
-      width: 1.6,
-      height: 0.8,
-      depth: 1.0,
-      shell: mats.glass,
-      frame: mats.steelDark,
-      liquid: mats.fuel,
-      level: 0.65,
+    /* ---------------- Sculta 模型：台/墙/タンク/ポンプ/フィルタ/配管/キャブレタ ---------------- */
+    const model = await loadScultaModel('fuel-01', {
+      mats,
+      rootName: 'fuel-01-root',
+      bindings: {
+        tank_liquid: { pivot: [-1.95, 0.445, 0], noPartId: true },
+        pump_rotor: { partId: 'fuel-pump', pivot: [-2.45, 0.74, 0] },
+        throttle_plate: { partId: 'fuel-carburetor', pivot: [1.5, 1.1, 0] },
+        fuel_canister: { partId: 'fuel-canister', pivot: [-0.9, 0.7, -1.05] },
+      },
+      hotspots: ctx.hotspots,
     });
-    tank.group.position.set(-1.95, 0.42, 0);
-    tank.group.add(
-      createBoxMesh([0.16, 0.42, 0.8], mats.steelDark, { position: [-0.5, -0.21, 0], name: 'support-a' }),
-    );
-    tank.group.add(
-      createBoxMesh([0.16, 0.42, 0.8], mats.steelDark, { position: [0.5, -0.21, 0], name: 'support-b' }),
-    );
-    setPartId(tank.group, 'fuel-tank');
-    root.add(tank.group);
+    const root = model.root;
 
-    /* ---------------- 燃料ポンプ（タンク内） ---------------- */
-    const pump = createFuelPump({
-      shell: mats.cutaway,
-      metal: mats.steel,
-      rotor: mats.copper,
-      radius: 0.1,
-      height: 0.5,
-    });
-    pump.group.position.set(-2.45, 0.46, 0);
-    setPartId(pump.group, 'fuel-pump');
-    root.add(pump.group);
+    const tankLiquid = model.find('tank_liquid');
+    const pumpRotor = model.find('pump_rotor');
+    const throttlePlate = model.find('throttle_plate');
 
-    /* ---------------- 燃料フィルタ ---------------- */
-    const filter = createInlineFilter({
-      shell: mats.glass,
-      metal: mats.steel,
-      element: mats.aluminum,
-      radius: 0.13,
-      length: 0.44,
-    });
-    filter.group.position.set(-0.3, 0.72, 0);
-    setPartId(filter.group, 'fuel-filter');
-    root.add(filter.group);
-
-    /* ---------------- 燃料配管 ---------------- */
-    const pipeA = createPipe({
-      points: PATH_TANK_TO_FILTER,
-      radius: 0.035,
-      material: mats.steelDark,
-      tubularSegments: 40,
-      radialSegments: 6,
-      name: 'fuel-pipe-a',
-    });
-    setPartId(pipeA.group, 'fuel-line');
-    root.add(pipeA.group);
-
-    const pipeB = createPipe({
-      points: PATH_FILTER_TO_CARB,
-      radius: 0.035,
-      material: mats.steelDark,
-      tubularSegments: 24,
-      radialSegments: 6,
-      name: 'fuel-pipe-b',
-    });
-    setPartId(pipeB.group, 'fuel-line');
-    root.add(pipeB.group);
-
-    /* ---------------- 蒸発燃料の配管（タンク → キャニスタ → 吸気） ---------------- */
-    const vaporPipe = createPipe({
-      points: PATH_VAPOR,
-      radius: 0.028,
-      material: mats.rubber,
-      tubularSegments: 36,
-      radialSegments: 6,
-      name: 'vapor-pipe',
-    });
-    setPartId(vaporPipe.group, 'fuel-canister');
-    root.add(vaporPipe.group);
-
-    const purgePipe = createPipe({
-      points: PATH_PURGE,
-      radius: 0.026,
-      material: mats.rubber,
-      tubularSegments: 36,
-      radialSegments: 6,
-      name: 'purge-pipe',
-    });
-    setPartId(purgePipe.group, 'fuel-canister');
-    root.add(purgePipe.group);
-
-    /* ---------------- チャコール・キャニスタ ---------------- */
-    const canister = createCanister({
-      body: mats.plastic,
-      band: mats.steelDark,
-      radius: 0.2,
-      height: 0.5,
-    });
-    canister.position.set(-0.9, 0, -1.05);
-    setPartId(canister, 'fuel-canister');
-    root.add(canister);
-
-    const purgeValve = createPurgeValve({ body: mats.aluminum, color: 0x4ade80 });
-    purgeValve.group.position.set(0.4, 0.85, -0.7);
-    root.add(purgeValve.group);
-
-    /* ---------------- キャブレタ（作業台の上） ---------------- */
-    const bench = createBench({
-      width: 1.1,
-      depth: 0.8,
-      height: 0.5,
-      topMaterial: mats.bench,
-      legMaterial: mats.steelDark,
-    });
-    bench.position.set(1.5, 0, 0);
-    root.add(bench);
-
-    const carb = createCarburetor({
-      barrel: mats.cutaway,
-      metal: mats.steel,
-      jet: mats.copper,
-      fuel: mats.fuel,
-      float: mats.aluminum,
-      chamber: mats.glass,
-    });
-    carb.group.position.set(1.5, 0.54, 0);
-    setPartId(carb.group, 'fuel-carburetor');
-    root.add(carb.group);
+    /* ---------------- パージ・バルブの LED（動的発光 → three.js） ---------------- */
+    const purgeLed = createLamp({ color: 0x4ade80, radius: 0.035, intensity: 1.2, on: false });
+    purgeLed.group.position.set(0.4, 0.96, -0.7);
+    root.add(purgeLed.group);
 
     // 喉で霧化したガソリン（低圧部の発光球）
     const mistMat = createGlowMaterial(PALETTE.fuel, 1.2, { opacity: 0.35, transparent: true });
@@ -431,6 +315,7 @@ const scene: SceneDefinition = defineScene({
     /* ---------------- フレーム更新 ---------------- */
     let rotorPhase = 0;
     let lastClog = -1;
+    const TANK_LIQUID_MAX = 0.8 * 0.9; // タンク高さ × 0.9
 
     const update = (dt: number, elapsed: number, params: SceneParams): void => {
       const level = CLAMP(Number(params.fuelLevel ?? 65) / 100, 0, 1);
@@ -438,8 +323,9 @@ const scene: SceneDefinition = defineScene({
       const throttle = CLAMP(Number(params.throttle ?? 30) / 100, 0, 1);
       const clog = params.filterClog === true;
 
-      // 液面
-      tank.setLevel(level);
+      // 液面（unit 高さの液体を底部 pivot で Y スケール）
+      tankLiquid.visible = level > 0.002;
+      tankLiquid.scale.set(1, Math.max(0.001, TANK_LIQUID_MAX * level), 1);
 
       // 流量（示意）：ポンプが押し出し、目詰まりで減る。スロットル開度で送る量が増える。
       const demand = 0.3 + throttle * 0.7;
@@ -448,7 +334,7 @@ const scene: SceneDefinition = defineScene({
 
       // ポンプのインペラ回転
       rotorPhase += dt * (pumpOn ? 5 + flow * 18 : 0);
-      pump.rotor.rotation.y = rotorPhase;
+      pumpRotor.rotation.y = rotorPhase;
 
       // 燃料の流れ粒子
       fuelFlow.setVisible(pumpOn);
@@ -457,10 +343,10 @@ const scene: SceneDefinition = defineScene({
       // 蒸発燃料（パージ・バルブは運転中に開く）
       const purging = pumpOn && throttle > 0.05;
       vaporFlow.update(elapsed, purging ? 1 : 0.12);
-      purgeValve.setOn(purging);
+      purgeLed.setOn(purging);
 
       // スロットル・バルブ（水平 → 垂直に開く）
-      carb.plate.rotation.z = -throttle * Math.PI * 0.42;
+      throttlePlate.rotation.z = -throttle * Math.PI * 0.42;
 
       // 霧化したガソリンの見え方
       mist.visible = flow > 0.01;
@@ -506,6 +392,8 @@ const scene: SceneDefinition = defineScene({
         vaporFlow.dispose();
         gauge.dispose();
         plate.dispose();
+        mist.geometry.dispose();
+        mistMat.dispose();
         disposeMaterials(mats);
         disposeObject(root);
       },

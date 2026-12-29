@@ -1,0 +1,133 @@
+# drive-04 ディファレンシャルと駆動方式（Sculta-Pipe）
+# 坐标约定：sculta x = three.x, sculta y = -three.z, sculta z = three.y（单位：米）
+# 車軸の軸 = three X（= sculta X）。デフ内の歯車は three YZ 平面（歯車軸 = three X）。
+# 動的件（three.js 側で pivot Group を回す/動かす）：
+#   pinion（軸 = three Y）/ ring_gear / carrier / planet_* / side_gear_* /
+#   drive_shaft_* / cv_joint_* / wheel_*（すべて three X 軸まわり）
+#   engine_block（FR/RR/4WD で位置移動）/ driven_mark_*・prop_shaft_plan（表示切替）
+
+def at3(x, y, z) = (x, -z, y)
+def bx(tx, ty, tz, x, y, z) = box(tx, tz, ty, at=at3(x, y, z))
+# three YZ 平面の歯車（歯車軸 = three X = sculta X）
+def gear_yz(teeth, r, h, bore, x, y, z) = gear(teeth, m=2 * r / (teeth + 2), h=h, bore=bore) | rot(0, 90, 0) | move(x, -z, y)
+
+def m_steel(p) = p | mat("steel", color=(0.604, 0.651, 0.698), metallic=0.85, roughness=0.35)
+def m_steel_dark(p) = p | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+def m_aluminum(p) = p | mat("aluminum", color=(0.761, 0.792, 0.827), metallic=0.9, roughness=0.28)
+def m_copper(p) = p | mat("copper", color=(0.753, 0.478, 0.227), metallic=0.9, roughness=0.35)
+def m_rubber(p) = p | mat("rubber", color=(0.106, 0.122, 0.149), metallic=0.0, roughness=0.95)
+def m_plastic(p) = p | mat("plastic", color=(0.165, 0.188, 0.22), metallic=0.15, roughness=0.7)
+def m_oil(p) = p | mat("oil", color=(0.961, 0.647, 0.141), metallic=0.1, roughness=0.25, emissive=(0.961, 0.647, 0.141), emissive_strength=0.45)
+def m_hot(p) = p | mat("hot", color=(1.0, 0.42, 0.239), metallic=0.1, roughness=0.25, emissive=(1.0, 0.42, 0.239), emissive_strength=1.1)
+def m_floor(p) = p | mat("floor", color=(0.078, 0.102, 0.133), metallic=0.25, roughness=0.85)
+
+AXLE_Y = 0.45
+RING_R = 0.36
+PINION_R = 0.11
+WHEEL_X = 1.78
+PINION_Y = AXLE_Y + RING_R + PINION_R - 0.04
+FRONT_Z = 2.05
+REAR_Z = 3.95
+PLAN_X = 0.72
+
+# ---------------- 工位地板 ----------------
+platform = m_floor(bx(5.6, 0.12, 6.4, 0, -0.06, 2.1))
+
+# ================= 1. 车桥总成（軸 = three X） =================
+# --- ドライブ・ピニオン（軸 = three Y） ---
+pinion = m_copper(gear(12, m=2 * PINION_R / 14, h=0.11, bore=PINION_R * 0.16) | move(0, 0, PINION_Y))
+
+# --- リング・ギヤ（差速器ケース） ---
+ring_gear = m_steel_dark(gear_yz(40, RING_R, 0.1, 0.3, 0, AXLE_Y, 0))
+
+# --- プラネット・ギヤ（2 個、キャリヤのピン上） ---
+planet_0 = m_steel(gear_yz(10, 0.11, 0.07, 0.11 * 0.16, 0, AXLE_Y - 0.22, 0))
+planet_1 = m_steel(gear_yz(10, 0.11, 0.07, 0.11 * 0.16, 0, AXLE_Y + 0.22, 0))
+
+# --- キャリヤ（ピン + ハブ） ---
+carrier_pin = m_steel(bx(0.07, 0.5, 0.07, 0, AXLE_Y, 0))
+carrier_hub = m_steel_dark(cyl(0.09, 0.3, segs=14, axis=x, at=at3(0, AXLE_Y, 0)))
+group("carrier", ["carrier_pin", "carrier_hub"])
+
+# --- サイド・ギヤ（左右、半軸と同速） ---
+side_gear_l = m_aluminum(gear_yz(10, 0.11, 0.06, 0.11 * 0.16, -0.1, AXLE_Y, 0))
+side_gear_r = m_aluminum(gear_yz(10, 0.11, 0.06, 0.11 * 0.16, 0.1, AXLE_Y, 0))
+
+# --- ドライブ・シャフト（半軸）+ 回転マーカー ---
+ds_l_body = m_steel(cyl(0.045, 1.32, segs=12, axis=x, at=at3(-0.8, AXLE_Y, 0)))
+ds_l_mark_0 = m_aluminum(bx(0.03, 0.1, 0.03, -1.15, AXLE_Y + 0.05, 0))
+ds_l_mark_1 = m_aluminum(bx(0.03, 0.1, 0.03, -0.45, AXLE_Y - 0.05, 0))
+group("drive_shaft_l", ["ds_l_body", "ds_l_mark_0", "ds_l_mark_1"])
+
+ds_r_body = m_steel(cyl(0.045, 1.32, segs=12, axis=x, at=at3(0.8, AXLE_Y, 0)))
+ds_r_mark_0 = m_aluminum(bx(0.03, 0.1, 0.03, 1.15, AXLE_Y - 0.05, 0))
+ds_r_mark_1 = m_aluminum(bx(0.03, 0.1, 0.03, 0.45, AXLE_Y + 0.05, 0))
+group("drive_shaft_r", ["ds_r_body", "ds_r_mark_0", "ds_r_mark_1"])
+
+# --- 等速ジョイント（ボール + ブーツ 2 個） ---
+cv_l_ball = m_steel_dark(sphere(0.085, segs=14, at=at3(-1.48, AXLE_Y, 0)))
+cv_l_boot_0 = m_rubber(torus(0.075, 0.028, segs=16) | rot(0, 90, 0) | move(-1.48, 0, AXLE_Y))
+cv_l_boot_1 = m_rubber(torus(0.075, 0.028, segs=16) | rot(0, 90, 0) | move(-1.53, 0, AXLE_Y))
+group("cv_joint_l", ["cv_l_ball", "cv_l_boot_0", "cv_l_boot_1"])
+
+cv_r_ball = m_steel_dark(sphere(0.085, segs=14, at=at3(1.48, AXLE_Y, 0)))
+cv_r_boot_0 = m_rubber(torus(0.075, 0.028, segs=16) | rot(0, 90, 0) | move(1.48, 0, AXLE_Y))
+cv_r_boot_1 = m_rubber(torus(0.075, 0.028, segs=16) | rot(0, 90, 0) | move(1.53, 0, AXLE_Y))
+group("cv_joint_r", ["cv_r_ball", "cv_r_boot_0", "cv_r_boot_1"])
+
+# --- 車輪（タイヤ + リム + ハブ + ラグ） ---
+wheel_l_tire = m_rubber(cyl(0.34, 0.22, segs=24, axis=x, at=at3(-WHEEL_X, AXLE_Y, 0)))
+wheel_l_rim = m_aluminum(cyl(0.2108, 0.1848, segs=20, axis=x, at=at3(-WHEEL_X, AXLE_Y, 0)))
+wheel_l_lip = m_steel_dark(pipe(0.215, 0.198, 0.198, segs=18) | rot(0, 90, 0) | move(-WHEEL_X, 0, AXLE_Y))
+wheel_l_hub = m_steel_dark(cyl(0.068, 0.2244, segs=14, axis=x, at=at3(-WHEEL_X, AXLE_Y, 0)))
+_lug = sphere(0.0119, segs=6) | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+inst(_lug, at=[(-WHEEL_X + 0.0924, 0.0885 * cos(2 * pi * i / 5), AXLE_Y + 0.0885 * sin(2 * pi * i / 5)) for i in range(5)], group="wheel_l", name="lug_la")
+inst(_lug, at=[(-WHEEL_X - 0.0924, 0.0885 * cos(2 * pi * i / 5), AXLE_Y + 0.0885 * sin(2 * pi * i / 5)) for i in range(5)], group="wheel_l", name="lug_lb")
+group("wheel_l", ["wheel_l_tire", "wheel_l_rim", "wheel_l_lip", "wheel_l_hub"])
+
+wheel_r_tire = m_rubber(cyl(0.34, 0.22, segs=24, axis=x, at=at3(WHEEL_X, AXLE_Y, 0)))
+wheel_r_rim = m_aluminum(cyl(0.2108, 0.1848, segs=20, axis=x, at=at3(WHEEL_X, AXLE_Y, 0)))
+wheel_r_lip = m_steel_dark(pipe(0.215, 0.198, 0.198, segs=18) | rot(0, 90, 0) | move(WHEEL_X, 0, AXLE_Y))
+wheel_r_hub = m_steel_dark(cyl(0.068, 0.2244, segs=14, axis=x, at=at3(WHEEL_X, AXLE_Y, 0)))
+inst(_lug, at=[(WHEEL_X + 0.0924, 0.0885 * cos(2 * pi * i / 5), AXLE_Y + 0.0885 * sin(2 * pi * i / 5)) for i in range(5)], group="wheel_r", name="lug_ra")
+inst(_lug, at=[(WHEEL_X - 0.0924, 0.0885 * cos(2 * pi * i / 5), AXLE_Y + 0.0885 * sin(2 * pi * i / 5)) for i in range(5)], group="wheel_r", name="lug_rb")
+group("wheel_r", ["wheel_r_tire", "wheel_r_rim", "wheel_r_lip", "wheel_r_hub"])
+
+# --- デフ・オイルの点検プラグ（three rotation (0.5, 0, 0.6) rad） ---
+oil_plug = m_oil(cyl(0.04, 0.1, segs=10) | rot(0, -34.3775, 0) | rot(28.6479, 0, 0) | move(0.22, -0.12, 0.36))
+
+# --- 車橋支座 ---
+axle_stand_l = m_plastic(bx(0.1, 0.38, 0.1, -0.95, 0.19, 0))
+axle_stand_r = m_plastic(bx(0.1, 0.38, 0.1, 0.95, 0.19, 0))
+
+# ================= 2. 駆動方式の俯瞰図（床面 XZ） =================
+# --- シャシ（縦梁 2 本 + 横梁 3 本） ---
+rail_l = m_plastic(bx(0.07, 0.06, 3.0, -0.65, 0.09, 3.0))
+rail_r = m_plastic(bx(0.07, 0.06, 3.0, 0.65, 0.09, 3.0))
+cross_0 = m_plastic(bx(1.3, 0.05, 0.07, 0, 0.09, 1.8))
+cross_1 = m_plastic(bx(1.3, 0.05, 0.07, 0, 0.09, 3.0))
+cross_2 = m_plastic(bx(1.3, 0.05, 0.07, 0, 0.09, 4.2))
+group("layout_chassis", ["rail_l", "rail_r", "cross_0", "cross_1", "cross_2"])
+
+# --- エンジン + トランスミッション（FR/RR/4WD で前後に移動） ---
+engine_body = m_steel_dark(bx(0.5, 0.3, 0.42, 0, 0.2, 1.72))
+engine_trans = m_aluminum(bx(0.34, 0.24, 0.3, 0, 0.24, 2.08))
+group("engine_block", ["engine_body", "engine_trans"])
+
+# --- 前後のアクスル・ビーム + 車輪（俯瞰） ---
+axle_beam_f = m_steel(bx(1.24, 0.12, 0.16, 0, 0.12, FRONT_Z))
+axle_beam_r = m_steel(bx(1.24, 0.12, 0.16, 0, 0.12, REAR_Z))
+wheel_plan_fl = m_rubber(bx(0.2, 0.24, 0.44, -PLAN_X, 0.13, FRONT_Z))
+wheel_plan_fr = m_rubber(bx(0.2, 0.24, 0.44, PLAN_X, 0.13, FRONT_Z))
+wheel_plan_rl = m_rubber(bx(0.2, 0.24, 0.44, -PLAN_X, 0.13, REAR_Z))
+wheel_plan_rr = m_rubber(bx(0.2, 0.24, 0.44, PLAN_X, 0.13, REAR_Z))
+group("layout_axles", ["axle_beam_f", "axle_beam_r", "wheel_plan_fl", "wheel_plan_fr", "wheel_plan_rl", "wheel_plan_rr"])
+
+# --- 駆動輪マーク（表示切替） ---
+driven_mark_fl = m_hot(torus(0.17, 0.035, segs=18) | move(-PLAN_X, -FRONT_Z, 0.28))
+driven_mark_fr = m_hot(torus(0.17, 0.035, segs=18) | move(PLAN_X, -FRONT_Z, 0.28))
+driven_mark_rl = m_hot(torus(0.17, 0.035, segs=18) | move(-PLAN_X, -REAR_Z, 0.28))
+driven_mark_rr = m_hot(torus(0.17, 0.035, segs=18) | move(PLAN_X, -REAR_Z, 0.28))
+
+# --- 後輪へのプロペラ・シャフト（FR / 4WD で表示） ---
+prop_shaft_plan = m_steel(cyl(0.04, 1.7, segs=12, axis=y, at=at3(0, 0.18, 3.0)))

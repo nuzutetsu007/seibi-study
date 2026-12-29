@@ -10,27 +10,20 @@
  */
 import * as THREE from 'three';
 import {
-  createBoxMesh,
-  createCylinderMesh,
   createFlow,
   createGauge,
-  createGear,
   createMaterials,
   createPlate,
-  createPlatform,
-  createSphereMesh,
-  createTorusMesh,
-  createWheel,
   defineScene,
   disposeMaterials,
   disposeObject,
-  setPartId,
+  loadScultaModel,
   type FlowHandle,
   type SceneDefinition,
   type SceneInstance,
   type SceneParams,
+  type ScultaPartBinding,
 } from '../../kit';
-import { createChassis, createRod } from './drive/parts';
 
 const AXLE_Y = 0.45;
 const RING_R = 0.36;
@@ -264,240 +257,74 @@ const scene: SceneDefinition = defineScene({
     },
   ],
 
-  build(): SceneInstance {
+  async build(ctx): Promise<SceneInstance> {
     const mats = createMaterials();
     const root = new THREE.Group();
     root.name = 'drive-04-root';
 
-    const platform = createPlatform({ width: 5.6, depth: 6.4 });
-    platform.position.set(0, 0, 2.1);
-    root.add(platform);
-
-    /* ================= 1. 车桥总成（轴线 = X） ================= */
-    const axle = new THREE.Group();
-    axle.name = 'axle-assembly';
-    root.add(axle);
-
-    // ファイナル・ギヤ：ドライブ・ピニオン（轴线 = Y，位于齿圈上方）
-    const pinion = new THREE.Group();
-    pinion.name = 'drive-pinion';
-    pinion.position.set(0, AXLE_Y + RING_R + PINION_R - 0.04, 0);
-    pinion.rotation.x = Math.PI / 2; // 局部 +Z → 世界 -Y（齿轮平面 = XZ）
-    setPartId(pinion, 'final-gear');
-    pinion.add(
-      createGear({
-        teeth: 12,
-        outerRadius: PINION_R,
-        thickness: 0.11,
-        material: mats.copper,
-        name: 'pinion-gear',
-      }),
-    );
-    axle.add(pinion);
-
-    // リング・ギヤ（差速器壳）：转轴 = X
-    const ringGroup = new THREE.Group();
-    ringGroup.name = 'ring-gear';
-    ringGroup.position.set(0, AXLE_Y, 0);
-    ringGroup.rotation.y = Math.PI / 2;
-    ringGroup.add(
-      createGear({
-        teeth: 40,
-        outerRadius: RING_R,
-        thickness: 0.1,
-        toothDepth: 0.05,
-        holeRadius: 0.3,
-        material: mats.steelDark,
-        name: 'ring-gear-body',
-      }),
-    );
-    axle.add(ringGroup);
-
-    // 行星架（キャリヤ）+ プラネット・ギヤ 2 個（差速器壳与齿圈同速）
-    const carrier = new THREE.Group();
-    carrier.name = 'carrier';
-    carrier.position.set(0, AXLE_Y, 0);
-    carrier.rotation.y = Math.PI / 2;
-    axle.add(carrier);
-    carrier.add(
-      createBoxMesh([0.07, 0.5, 0.07], mats.steel, { name: 'planet-pin' }),
-      createCylinderMesh(0.09, 0.09, 0.3, mats.steelDark, {
-        rotation: [Math.PI / 2, 0, 0],
-        radialSegments: 14,
-        name: 'carrier-hub',
-      }),
-    );
-    const planetGears: THREE.Mesh[] = [];
-    for (const side of [-1, 1]) {
-      const planet = createGear({
-        teeth: 10,
-        outerRadius: 0.11,
-        thickness: 0.07,
-        material: mats.steel,
-        name: 'planet-gear',
-      });
-      planet.position.set(0, side * 0.22, 0);
-      carrier.add(planet);
-      planetGears.push(planet);
-    }
-
-    // サイド・ギヤ（左右の半轴齿轮，与半轴同速）
-    const sideGears: THREE.Group[] = [];
-    for (const side of [-1, 1]) {
-      const sideGear = new THREE.Group();
-      sideGear.name = side < 0 ? 'side-gear-left' : 'side-gear-right';
-      sideGear.position.set(side * 0.1, AXLE_Y, 0);
-      sideGear.rotation.y = Math.PI / 2;
-      sideGear.add(
-        createGear({
-          teeth: 10,
-          outerRadius: 0.11,
-          thickness: 0.06,
-          material: mats.aluminum,
-          name: 'side-gear-body',
-        }),
-      );
-      setPartId(sideGear, 'diff-gear');
-      axle.add(sideGear);
-      sideGears.push(sideGear);
-    }
-
-    // 半轴（ドライブ・シャフト）+ 等速ジョイント + 車輪
-    const shafts: { body: THREE.Mesh }[] = [];
-    const cvJoints: THREE.Group[] = [];
-    const wheels: THREE.Group[] = [];
-    for (const side of [-1, 1]) {
-      const rod = createRod(mats.steel, [side * 0.14, AXLE_Y, 0], [side * 1.46, AXLE_Y, 0], {
-        radius: 0.045,
-        name: side < 0 ? 'drive-shaft-left' : 'drive-shaft-right',
-      });
-      setPartId(rod.group, 'drive-shaft');
-      axle.add(rod.group);
-      rod.body.add(
-        createBoxMesh([0.1, 0.03, 0.03], mats.aluminum, { position: [0.05, 0.35, 0], name: 'spin-marker' }),
-        createBoxMesh([0.1, 0.03, 0.03], mats.aluminum, { position: [-0.05, -0.35, 0], name: 'spin-marker' }),
-      );
-      shafts.push(rod);
-
-      const cv = new THREE.Group();
-      cv.name = side < 0 ? 'cv-joint-left' : 'cv-joint-right';
-      cv.position.set(side * 1.48, AXLE_Y, 0);
-      cv.add(
-        createSphereMesh(0.085, mats.steelDark, { segments: 14, name: 'cv-ball' }),
-        createTorusMesh(0.075, 0.028, mats.rubber, { rotation: [0, Math.PI / 2, 0], name: 'cv-boot' }),
-        createTorusMesh(0.075, 0.028, mats.rubber, {
-          rotation: [0, Math.PI / 2, 0],
-          position: [side * 0.05, 0, 0],
-          name: 'cv-boot',
-        }),
-      );
-      setPartId(cv, 'cv-joint');
-      axle.add(cv);
-      cvJoints.push(cv);
-
-      const wheel = createWheel({
-        radius: 0.34,
-        width: 0.22,
-        axis: 'x',
-        tireMaterial: mats.rubber,
-        rimMaterial: mats.aluminum,
-      });
-      wheel.position.set(side * WHEEL_X, AXLE_Y, 0);
-      setPartId(wheel, 'wheel');
-      axle.add(wheel);
-      wheels.push(wheel);
-    }
-
-    // デフ・オイルの点検プラグ（油量と漏れの点検ポイント）
-    const oilPlug = createCylinderMesh(0.04, 0.04, 0.1, mats.oil, {
-      radialSegments: 10,
-      position: [0.22, 0.36, 0.12],
-      rotation: [0.5, 0, 0.6],
-      name: 'diff-oil-plug',
-    });
-    setPartId(oilPlug, 'diff-oil');
-    axle.add(oilPlug);
-    // 车桥支座
-    for (const side of [-1, 1]) {
-      axle.add(
-        createBoxMesh([0.1, 0.38, 0.1], mats.plastic, {
-          position: [side * 0.95, 0.19, 0],
-          name: 'axle-stand',
-        }),
-      );
-    }
-
-    /* ================= 2. 駆動方式の俯瞰図（床面 XZ） ================= */
-    const layoutGroup = new THREE.Group();
-    layoutGroup.name = 'layout-group';
-    root.add(layoutGroup);
-
-    const chassis = createChassis(mats, { length: 3.0, width: 1.3, crossmembers: 3 });
-    chassis.position.set(0, 0.06, 3.0);
-    layoutGroup.add(chassis);
-
+    const PINION_Y = AXLE_Y + RING_R + PINION_R - 0.04;
     const FRONT_Z = 2.05;
     const REAR_Z = 3.95;
     const WHEEL_X2 = 0.72;
-    const engineBlock = new THREE.Group();
-    engineBlock.name = 'engine-block';
-    engineBlock.position.set(0, 0.2, 1.72);
-    engineBlock.add(
-      createBoxMesh([0.5, 0.3, 0.42], mats.steelDark, { name: 'engine' }),
-      createBoxMesh([0.34, 0.24, 0.3], mats.aluminum, {
-        position: [0, 0.04, 0.36],
-        name: 'transmission',
-      }),
-    );
-    layoutGroup.add(engineBlock);
+    const ENGINE_Z = 1.72;
+    const ENGINE_Z_REAR = 4.28;
 
-    for (const z of [FRONT_Z, REAR_Z]) {
-      layoutGroup.add(
-        createBoxMesh([1.24, 0.12, 0.16], mats.steel, {
-          position: [0, 0.12, z],
-          name: 'axle-beam',
-        }),
-      );
-      for (const side of [-1, 1]) {
-        layoutGroup.add(
-          createBoxMesh([0.2, 0.24, 0.44], mats.rubber, {
-            position: [side * WHEEL_X2, 0.13, z],
-            name: 'wheel-plan',
-          }),
-        );
-      }
-    }
-    // 被驱动车轮的标记（发光环，随 layout 切换）
+    /* ---------------- Sculta 模型：车桥总成 + 駆動方式俯瞰図 ---------------- */
+    const bindings: Record<string, string | ScultaPartBinding> = {
+      pinion: { partId: 'final-gear', pivot: [0, PINION_Y, 0] },
+      ring_gear: { noPartId: true, pivot: [0, AXLE_Y, 0] },
+      carrier: { noPartId: true, pivot: [0, AXLE_Y, 0] },
+      planet_0: { noPartId: true, pivot: [0, AXLE_Y - 0.22, 0] },
+      planet_1: { noPartId: true, pivot: [0, AXLE_Y + 0.22, 0] },
+      side_gear_l: { partId: 'diff-gear', pivot: [-0.1, AXLE_Y, 0] },
+      side_gear_r: { partId: 'diff-gear', pivot: [0.1, AXLE_Y, 0] },
+      drive_shaft_l: { partId: 'drive-shaft', pivot: [-0.8, AXLE_Y, 0] },
+      drive_shaft_r: { partId: 'drive-shaft', pivot: [0.8, AXLE_Y, 0] },
+      cv_joint_l: { partId: 'cv-joint', pivot: [-1.48, AXLE_Y, 0] },
+      cv_joint_r: { partId: 'cv-joint', pivot: [1.48, AXLE_Y, 0] },
+      wheel_l: { partId: 'wheel', pivot: [-WHEEL_X, AXLE_Y, 0] },
+      wheel_r: { partId: 'wheel', pivot: [WHEEL_X, AXLE_Y, 0] },
+      oil_plug: 'diff-oil',
+      engine_block: { noPartId: true, pivot: [0, 0.2, ENGINE_Z] },
+      driven_mark_fl: { noPartId: true, pivot: [-WHEEL_X2, 0.28, FRONT_Z] },
+      driven_mark_fr: { noPartId: true, pivot: [WHEEL_X2, 0.28, FRONT_Z] },
+      driven_mark_rl: { noPartId: true, pivot: [-WHEEL_X2, 0.28, REAR_Z] },
+      driven_mark_rr: { noPartId: true, pivot: [WHEEL_X2, 0.28, REAR_Z] },
+      prop_shaft_plan: { noPartId: true, pivot: [0, 0.18, 3.0] },
+    };
+    const model = await loadScultaModel('drive-04', {
+      mats,
+      rootName: 'drive-04-model',
+      bindings,
+      hotspots: ctx.hotspots,
+    });
+    root.add(model.root);
+
+    const pinion = model.find('pinion');
+    const ringGroup = model.find('ring_gear');
+    const carrier = model.find('carrier');
+    const planetGears = [model.find('planet_0'), model.find('planet_1')];
+    const sideGears = [model.find('side_gear_l'), model.find('side_gear_r')];
+    const shafts = [model.find('drive_shaft_l'), model.find('drive_shaft_r')];
+    const cvJoints = [model.find('cv_joint_l'), model.find('cv_joint_r')];
+    const wheels = [model.find('wheel_l'), model.find('wheel_r')];
+    const engineBlock = model.find('engine_block');
+    const propShaft = model.find('prop_shaft_plan');
+
+    /* ---------------- 駆動方式の俯瞰図：駆動輪マーク + 動力経路の流れ ---------------- */
     interface WheelMark {
       front: boolean;
       side: number;
-      mesh: THREE.Mesh;
+      mesh: THREE.Object3D;
     }
-    const wheelMarks: WheelMark[] = [];
-    for (const [front, z] of [
-      [true, FRONT_Z],
-      [false, REAR_Z],
-    ] as [boolean, number][]) {
-      for (const side of [-1, 1]) {
-        const mark = createTorusMesh(0.17, 0.035, mats.hot, {
-          rotation: [Math.PI / 2, 0, 0],
-          position: [side * WHEEL_X2, 0.28, z],
-          radialSegments: 8,
-          tubularSegments: 18,
-          name: 'driven-mark',
-        });
-        layoutGroup.add(mark);
-        wheelMarks.push({ front, side, mesh: mark });
-      }
-    }
+    const wheelMarks: WheelMark[] = [
+      { front: true, side: -1, mesh: model.find('driven_mark_fl') },
+      { front: true, side: 1, mesh: model.find('driven_mark_fr') },
+      { front: false, side: -1, mesh: model.find('driven_mark_rl') },
+      { front: false, side: 1, mesh: model.find('driven_mark_rr') },
+    ];
 
-    // 后桥传动轴（FR / 4WD 时显示）
-    const propShaft = createRod(mats.steel, [0, 0.18, FRONT_Z + 0.1], [0, 0.18, REAR_Z - 0.1], {
-      radius: 0.04,
-      name: 'prop-shaft-plan',
-    });
-    layoutGroup.add(propShaft.group);
-
+    // 後橋伝達軸（FR / 4WD 時显示）—— 形状は Sculta モデル（prop_shaft_plan）
     // 动力路径流动
     const PATH_FRONT_L: [number, number, number][] = [
       [0, 0.32, 1.9],
@@ -544,7 +371,7 @@ const scene: SceneDefinition = defineScene({
         size: 0.065,
         speed: 0.32,
       });
-      layoutGroup.add(flow.group);
+      root.add(flow.group);
       return flow;
     };
     const flows: Record<LayoutKey, FlowHandle> = {
@@ -627,18 +454,20 @@ const scene: SceneDefinition = defineScene({
       phasePlanet += dt * ((omegaLeft - omegaRight) / 2);
       phasePinion += dt * omegaCarrier * (RING_R / PINION_R);
 
-      pinion.rotation.z = phasePinion;
-      ringGroup.rotation.z = phaseCarrier;
-      carrier.rotation.z = phaseCarrier;
-      for (const planet of planetGears) planet.rotation.z = phasePlanet;
-      sideGears[0].rotation.z = phaseLeft;
-      sideGears[1].rotation.z = phaseRight;
-      shafts[0].body.rotation.y = phaseLeft;
-      shafts[1].body.rotation.y = phaseRight;
+      // 车桥总成的转轴 = 世界 X（ピニオンは世界 Y）
+      pinion.rotation.y = -phasePinion;
+      ringGroup.rotation.x = phaseCarrier;
+      carrier.rotation.x = phaseCarrier;
+      // プラネット・ギヤはキャリヤに連れ回される（絶対角 = キャリヤ + 相対）
+      for (const planet of planetGears) planet.rotation.x = phaseCarrier + phasePlanet;
+      sideGears[0].rotation.x = phaseLeft;
+      sideGears[1].rotation.x = phaseRight;
+      shafts[0].rotation.x = phaseLeft;
+      shafts[1].rotation.x = phaseRight;
       cvJoints[0].rotation.x = phaseLeft;
       cvJoints[1].rotation.x = phaseRight;
-      wheels[0].rotation.z = phaseLeft;
-      wheels[1].rotation.z = phaseRight;
+      wheels[0].rotation.x = phaseLeft;
+      wheels[1].rotation.x = phaseRight;
 
       gaugeL.update(100 + 100 * k);
       gaugeR.update(100 - 100 * k);
@@ -682,8 +511,8 @@ const scene: SceneDefinition = defineScene({
       if (layout !== lastLayout) {
         lastLayout = layout;
         const flags = LAYOUTS[layout];
-        engineBlock.position.z = flags.rearEngine ? 4.28 : 1.72;
-        propShaft.group.visible = flags.prop;
+        engineBlock.position.z = flags.rearEngine ? ENGINE_Z_REAR : ENGINE_Z;
+        propShaft.visible = flags.prop;
         for (const mark of wheelMarks) {
           mark.mesh.visible = mark.front ? (mark.side < 0 ? flags.fl : flags.fr) : mark.side < 0 ? flags.rl : flags.rr;
         }

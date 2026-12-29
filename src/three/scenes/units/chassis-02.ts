@@ -14,25 +14,17 @@
  */
 import * as THREE from 'three';
 import {
-  createBoxMesh,
   createMaterials,
-  createPlatform,
-  createTubeMesh,
   defineScene,
   disposeMaterials,
   disposeObject,
-  setPartId,
+  loadScultaModel,
   type SceneDefinition,
   type SceneInstance,
   type SceneParams,
 } from '../../kit';
-import {
-  clamp,
-  createAnchorGroup,
-  createLeafAxle,
-  createStrutCorner,
-  type StrutCornerHandle,
-} from './chassis-a/primitives';
+
+const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
 
 /** 2 台を並べるときの z 間隔 */
 const ASSEMBLY_Z = 1.3;
@@ -42,6 +34,26 @@ const PARKED_Y = -40;
 const TRAVEL_MAX = 0.09;
 /** 路面の凹凸の振幅（m） */
 const ROAD_BUMP = 0.045;
+
+/* ---------------- ストラットの寸法（Sculta モデルと一致させる） ---------------- */
+/** ロア・アームの内側ピボット（高さ / z オフセット） */
+const STRUT_PIVOT_Y = 0.28;
+const STRUT_PIVOT_Z = 0.16;
+/** ピボットから車輪中心までのアーム長（z 方向の水平距離） */
+const STRUT_ARM_DZ = 0.44;
+/** ばね受けの位置（ピボットからの z 距離）と高さオフセット */
+const STRUT_SEAT_Z = 0.34;
+const STRUT_SEAT_DY = 0.16;
+/** ばね上端（ボデー側）の高さ */
+const STRUT_TOP_Y = 0.98;
+/** 無負荷時の車輪中心高さ */
+const WHEEL_REST_Y = 0.30;
+/** 無負荷時のばね長（= 0.98 − 0.45545） */
+const SPRING_REST_LENGTH = 0.52455;
+/** ロッド上端（シリンダ内）の高さ */
+const ROD_TOP = STRUT_TOP_Y - 0.10;
+/** ストラット式の組み立て位置（three z） */
+const STRUT_Z = -ASSEMBLY_Z;
 
 const scene: SceneDefinition = defineScene({
   id: 'chassis-02',
@@ -222,19 +234,58 @@ const scene: SceneDefinition = defineScene({
     },
   ],
 
-  build(ctx): SceneInstance {
-    void ctx;
+  async build(ctx): Promise<SceneInstance> {
     const mats = createMaterials();
-    const root = new THREE.Group();
-    root.name = 'chassis-02-root';
-    root.add(createPlatform({ width: 1.8, depth: 4.2, thickness: 0.12, grid: false }));
 
-    const applyAssembly = (
-      g: THREE.Group,
-      visible: boolean,
-      targetZ: number,
-      dt: number,
-    ): void => {
+    /* ---------------- Sculta モデル（工位 + ストラット式 + 車軸懸架） ---------------- */
+    const model = await loadScultaModel('chassis-02', {
+      mats,
+      rootName: 'chassis-02-root',
+      bindings: {
+        // 2 台の並べ替え・退避
+        strut_assembly: { noPartId: true, pivot: [0, 0, STRUT_Z] },
+        leaf_assembly: { noPartId: true, pivot: [0, 0, ASSEMBLY_Z] },
+        // ストラット式（独立懸架）
+        strut_arms: { partId: 'lower-arm', pivot: [0, 0.28, -0.88] },
+        strut_arm_l: { noPartId: true, pivot: [0, STRUT_PIVOT_Y, STRUT_Z - STRUT_PIVOT_Z] },
+        strut_arm_r: { noPartId: true, pivot: [0, STRUT_PIVOT_Y, STRUT_Z + STRUT_PIVOT_Z] },
+        strut_springs: { partId: 'coil-spring', pivot: [0, 0.8, -0.78] },
+        strut_spring_l: { noPartId: true, pivot: [0, STRUT_TOP_Y - SPRING_REST_LENGTH / 2, STRUT_Z - 0.5] },
+        strut_spring_r: { noPartId: true, pivot: [0, STRUT_TOP_Y - SPRING_REST_LENGTH / 2, STRUT_Z + 0.5] },
+        strut_dampers: { partId: 'shock-absorber', pivot: [0, 0.92, -1.82] },
+        strut_damper_l_rod: { noPartId: true, pivot: [0, 0, STRUT_Z - 0.5] },
+        strut_damper_r_rod: { noPartId: true, pivot: [0, 0, STRUT_Z + 0.5] },
+        strut_mounts: { partId: 'strut', pivot: [0, 1.12, STRUT_Z] },
+        strut_wheels: { partId: 'independent', pivot: [0.44, 0.58, STRUT_Z] },
+        strut_wheel_l: { noPartId: true, pivot: [0, WHEEL_REST_Y, STRUT_Z - 0.6] },
+        strut_wheel_r: { noPartId: true, pivot: [0, WHEEL_REST_Y, STRUT_Z + 0.6] },
+        stabilizer: { partId: 'stabilizer', pivot: [-0.28, 0.88, STRUT_Z] },
+        // リーフ・スプリング（車軸懸架）
+        leaf_axle: { noPartId: true, pivot: [0, 0, ASSEMBLY_Z] },
+        leaf_packs: { partId: 'leaf-spring', pivot: [0.3, 0.52, 1.64] },
+        leaf_pack_l: { noPartId: true, pivot: [0, 0.4, 0.96] },
+        leaf_pack_r: { noPartId: true, pivot: [0, 0.4, 1.64] },
+        leaf_axle_beam: { partId: 'axle', pivot: [0, 0.3, 1.58] },
+        leaf_axle_diff: { partId: 'axle', pivot: [0, 0.3, 1.58] },
+        leaf_wheel_l_tire: { partId: 'axle', pivot: [0, 0.3, 1.58] },
+        leaf_wheel_l_rim: { partId: 'axle', pivot: [0, 0.3, 1.58] },
+        leaf_wheel_l_lip: { partId: 'axle', pivot: [0, 0.3, 1.58] },
+        leaf_wheel_l_hub: { partId: 'axle', pivot: [0, 0.3, 1.58] },
+        leaf_wheel_r_tire: { partId: 'axle', pivot: [0, 0.3, 1.58] },
+        leaf_wheel_r_rim: { partId: 'axle', pivot: [0, 0.3, 1.58] },
+        leaf_wheel_r_lip: { partId: 'axle', pivot: [0, 0.3, 1.58] },
+        leaf_wheel_r_hub: { partId: 'axle', pivot: [0, 0.3, 1.58] },
+      },
+      hotspots: ctx.hotspots,
+    });
+    const root = model.root;
+
+    const strutAssembly = model.find('strut_assembly');
+    const leafAssembly = model.find('leaf_assembly');
+    const leafAxle = model.find('leaf_axle');
+    const leafPacks = [model.find('leaf_pack_l'), model.find('leaf_pack_r')];
+
+    const applyAssembly = (g: THREE.Object3D, visible: boolean, targetZ: number, dt: number): void => {
       if (g.visible !== visible) g.visible = visible;
       g.position.y = visible ? 0 : PARKED_Y;
       const k = dt > 0 ? Math.min(1, dt * 8) : 1;
@@ -242,124 +293,60 @@ const scene: SceneDefinition = defineScene({
     };
 
     /* ---------------------------------------------------------------- */
-    /* 1. ストラット式（独立懸架）                                        */
+    /* ストラット式 1 コーナー（ホイール + ロア・アーム + コイル + ショック） */
     /* ---------------------------------------------------------------- */
-    const strutAssembly = new THREE.Group();
-    strutAssembly.name = 'strut-assembly';
-    strutAssembly.position.set(0, 0, -ASSEMBLY_Z);
-    root.add(strutAssembly);
-    strutAssembly.add(
-      createAnchorGroup([
-        ['strut', [0.0, 1.12, 0.0]],
-        ['coil-spring', [0.0, 0.80, 0.52]],
-        ['shock-absorber', [0.0, 0.92, -0.52]],
-        ['lower-arm', [0.0, 0.28, 0.42]],
-        ['stabilizer', [-0.28, 0.88, 0.0]],
-        ['independent', [0.44, 0.58, 0.0]],
-      ]),
-    );
-
-    // 左右 2 コーナー（独立懸架：別々に動かせる）
-    const corners: StrutCornerHandle[] = [];
-    for (const side of [-1, 1] as const) {
-      const corner = createStrutCorner({
-        side,
-        wheelRadius: 0.30,
-        wheelWidth: 0.18,
-        springMaterial: mats.chrome,
-        damperMaterial: mats.darkMetal,
-        armMaterial: mats.steelDark,
-        mountMaterial: mats.castIron,
-        tireMaterial: mats.rubber,
-        rimMaterial: mats.aluminum,
-      });
-      setPartId(corner.coilOver.spring, 'coil-spring');
-      setPartId(corner.coilOver.tube, 'shock-absorber');
-      setPartId(corner.coilOver.rod, 'shock-absorber');
-      setPartId(corner.mount, 'strut');
-      setPartId(corner.arm, 'lower-arm');
-      setPartId(corner.wheel, 'independent');
-      strutAssembly.add(corner.group);
-      corners.push(corner);
+    interface StrutCorner {
+      side: 1 | -1;
+      arm: THREE.Object3D;
+      spring: THREE.Object3D;
+      rod: THREE.Object3D;
+      wheel: THREE.Object3D;
     }
-    const leftCorner = corners[0];
-    const rightCorner = corners[1];
+    const corners: StrutCorner[] = [
+      {
+        side: -1,
+        arm: model.find('strut_arm_l'),
+        spring: model.find('strut_spring_l'),
+        rod: model.find('strut_damper_l_rod'),
+        wheel: model.find('strut_wheel_l'),
+      },
+      {
+        side: 1,
+        arm: model.find('strut_arm_r'),
+        spring: model.find('strut_spring_r'),
+        rod: model.find('strut_damper_r_rod'),
+        wheel: model.find('strut_wheel_r'),
+      },
+    ];
 
-    // スタビライザ（左右を結ぶ棒。旋回時のロールを抑える）
-    const stabilizer = createTubeMesh(
-      [
-        [-0.28, 0.50, -0.58],
-        [-0.28, 0.74, -0.52],
-        [-0.28, 0.76, 0.52],
-        [-0.28, 0.50, 0.58],
-      ],
-      0.022,
-      mats.chrome,
-      { tubularSegments: 40, radialSegments: 8, name: 'stabilizer' },
-    );
-    setPartId(stabilizer, 'stabilizer');
-    strutAssembly.add(stabilizer);
+    /** delta: 車輪中心の上下移動量（+ = 圧縮 / バンプ、− = 伸び / リバウンド） */
+    const setTravel = (corner: StrutCorner, delta: number): void => {
+      const side = corner.side;
+      const armDz = side * STRUT_ARM_DZ;
+      const dy = WHEEL_REST_Y + delta - STRUT_PIVOT_Y;
+      const alpha = Math.asin(clamp(-dy / armDz, -1, 1));
+      corner.arm.rotation.x = alpha;
+      const yw = STRUT_PIVOT_Y - armDz * Math.sin(alpha);
+      const zw = STRUT_Z + side * STRUT_PIVOT_Z + armDz * Math.cos(alpha);
+      corner.wheel.position.set(0, yw, zw);
 
-    // 車体（半透明。ストラット上端が取り付く先）
-    strutAssembly.add(
-      createBoxMesh([1.05, 0.16, 1.2], mats.cutaway, {
-        position: [0, 1.06, 0],
-        name: 'body-ghost',
-      }),
-    );
+      // ばね受け（ロア・アーム上の一点）の高さ → ばねとショック・アブソーバのロッドが伸縮
+      const seatY = STRUT_PIVOT_Y - side * STRUT_SEAT_Z * Math.sin(alpha) + STRUT_SEAT_DY;
+      const bottom = clamp(seatY, STRUT_TOP_Y - SPRING_REST_LENGTH * 1.35, STRUT_TOP_Y - SPRING_REST_LENGTH * 0.5);
+      corner.spring.scale.y = (STRUT_TOP_Y - bottom) / SPRING_REST_LENGTH;
+      corner.spring.position.y = (STRUT_TOP_Y + bottom) / 2;
+      corner.rod.scale.y = Math.max(0.02, ROD_TOP - bottom);
+      corner.rod.position.y = (ROD_TOP + bottom) / 2;
+    };
 
     /* ---------------------------------------------------------------- */
-    /* 2. リーフ・スプリング（車軸懸架）                                  */
+    /* 車軸懸架：左右の車輪が車軸でつながって一緒に動く                    */
     /* ---------------------------------------------------------------- */
-    const leafAssembly = new THREE.Group();
-    leafAssembly.name = 'leaf-assembly';
-    leafAssembly.position.set(0, 0, ASSEMBLY_Z);
-    root.add(leafAssembly);
-    leafAssembly.add(
-      createAnchorGroup([
-        ['leaf-spring', [0.30, 0.52, 0.34]],
-        ['axle', [0.0, 0.30, 0.28]],
-      ]),
-    );
-
-    const leafAxle = createLeafAxle({
-      axleMaterial: mats.castIron,
-      springMaterial: mats.steelDark,
-      wheelRadius: 0.30,
-      wheelWidth: 0.18,
-      halfTrack: 0.60,
-      tireMaterial: mats.rubber,
-      rimMaterial: mats.aluminum,
-    });
-    setPartId(leafAxle.axleBeam, 'axle');
-    setPartId(leafAxle.diff, 'axle');
-    for (const wheel of leafAxle.wheels) setPartId(wheel, 'axle');
-    for (const pack of leafAxle.leafPacks) setPartId(pack, 'leaf-spring');
-    leafAssembly.add(leafAxle.group);
-
-    // フレーム（左右レール）と板ばねのハンガー
-    for (const sz of [-1, 1]) {
-      leafAssembly.add(
-        createBoxMesh([1.10, 0.10, 0.10], mats.steelDark, {
-          position: [0, 1.0, sz * 0.34],
-          name: 'frame-rail',
-        }),
-      );
-      for (const sx of [-1, 1]) {
-        leafAssembly.add(
-          createBoxMesh([0.06, 0.51, 0.09], mats.steelDark, {
-            position: [sx * 0.36, 0.745, sz * 0.34],
-            name: 'spring-hanger',
-          }),
-        );
-      }
-    }
-    leafAssembly.add(
-      createBoxMesh([1.05, 0.16, 1.2], mats.cutaway, {
-        position: [0, 1.13, 0],
-        name: 'body-ghost',
-      }),
-    );
+    const setLeafTravel = (delta: number): void => {
+      leafAxle.position.y = delta;
+      const flex = clamp(1 - delta * 2.6, 0.55, 1.45);
+      for (const pack of leafPacks) pack.scale.y = flex;
+    };
 
     /* ---------------------------------------------------------------- */
     /* フレーム更新                                                       */
@@ -374,10 +361,10 @@ const scene: SceneDefinition = defineScene({
       const bump = road ? ROAD_BUMP * Math.sin(elapsed * 2.4) : 0;
 
       // 独立懸架：左右が別々に動く（路面の凹凸は右側だけ）
-      leftCorner.setTravel(base);
-      rightCorner.setTravel(base + bump);
+      setTravel(corners[0], base);
+      setTravel(corners[1], base + bump);
       // 車軸懸架：車軸でつながっているので左右の車輪が一緒に動く
-      leafAxle.setTravel(base + bump);
+      setLeafTravel(base + bump);
     };
 
     update(0, 0, {});

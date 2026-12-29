@@ -1,0 +1,248 @@
+# elec-04 灯火装置と補機装置 — 配線板 + 前照灯/尾灯/转向灯 + ヒューズ/リレー/スイッチ + ワイパ（Sculta-Pipe）
+# 坐标约定：sculta (x, y, z) = (three.x, -three.z, three.y)，单位：米
+# 动态件（保留在 three.js）：灯具（灯罩动态发光）、フラッシャ LED、リレー线圈发光/火花、
+#   ヒューズ灯丝（溶断）、ロッカースイッチのパドル回転と表示灯、ワイパモータ/アーム、
+#   電流の流れ（Points 粒子）、ゲージ・説明板（CanvasTexture）。
+# GLB 节点：headlamp / tail_lamp / turn_signal / fuse / relay / switch / flasher / battery /
+#           ground / wiper（+ wiper/wiper_motor, wiper/wiper_arm_a, wiper/wiper_arm_b,
+#           relay/armature, switch/rocker_light, switch/rocker_hazard, switch/rocker_wiper）
+
+# ---------------- 工位：地台 / 配線ボード ----------------
+platform = box(6, 3.6, 0.12, at=(0, 0, -0.06))
+  | mat("floor", color=(0.078, 0.102, 0.133), metallic=0.25, roughness=0.85)
+wire_board = box(5.2, 0.08, 2.6, at=(0, 1.02, 1.75))
+  | mat("bench", color=(0.122, 0.153, 0.204), metallic=0.4, roughness=0.6)
+board_leg_0 = box(0.12, 0.12, 0.46, at=(-2.2, 1.02, 0.23))
+  | mat("darkMetal", color=(0.169, 0.204, 0.251), metallic=0.6, roughness=0.55)
+board_leg_1 = box(0.12, 0.12, 0.46, at=(2.2, 1.02, 0.23))
+  | mat("darkMetal", color=(0.169, 0.204, 0.251), metallic=0.6, roughness=0.55)
+
+# ---------------- 前部灯组（右）：前照灯 + 車幅灯 ----------------
+front_panel = box(1.0, 0.05, 0.86, at=(1.88, 0.94, 1.86))
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+headlamp_l_bezel = torus(0.1377, 0.0216, segs=20) | rot(90, 0, 0) | move(1.68, 0.87, 2.06)
+  | mat("chrome", color=(0.875, 0.902, 0.933), metallic=0.95, roughness=0.15)
+headlamp_r_bezel = torus(0.1377, 0.0216, segs=20) | rot(90, 0, 0) | move(2.08, 0.87, 2.06)
+  | mat("chrome", color=(0.875, 0.902, 0.933), metallic=0.95, roughness=0.15)
+poslamp_l_bezel = torus(0.0561, 0.0088, segs=20) | rot(90, 0, 0) | move(1.68, 0.87, 1.66)
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+poslamp_r_bezel = torus(0.0561, 0.0088, segs=20) | rot(90, 0, 0) | move(2.08, 0.87, 1.66)
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+group("headlamp", ["front_panel", "headlamp_l_bezel", "headlamp_r_bezel", "poslamp_l_bezel", "poslamp_r_bezel"])
+
+# ---------------- 方向指示器（前後 4 個のベゼル） ----------------
+turn_f_l_bezel = torus(0.0612, 0.0096, segs=20) | rot(90, 0, 0) | move(1.47, 0.89, 1.86)
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+turn_f_r_bezel = torus(0.0612, 0.0096, segs=20) | rot(90, 0, 0) | move(2.29, 0.89, 1.86)
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+turn_r_l_bezel = torus(0.0612, 0.0096, segs=20) | rot(90, 0, 0) | move(-2.33, 0.89, 1.86)
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+turn_r_r_bezel = torus(0.0612, 0.0096, segs=20) | rot(90, 0, 0) | move(-1.43, 0.89, 1.86)
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+group("turn_signal", ["turn_f_l_bezel", "turn_f_r_bezel", "turn_r_l_bezel", "turn_r_r_bezel"])
+
+# ---------------- 後部灯组（左）：テール + ストップ ----------------
+rear_panel = box(1.0, 0.05, 0.86, at=(-1.88, 0.94, 1.86))
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+tail_l_bezel = torus(0.0867, 0.0136, segs=20) | rot(90, 0, 0) | move(-2.08, 0.87, 2.06)
+  | mat("chrome", color=(0.875, 0.902, 0.933), metallic=0.95, roughness=0.15)
+tail_r_bezel = torus(0.0867, 0.0136, segs=20) | rot(90, 0, 0) | move(-1.68, 0.87, 2.06)
+  | mat("chrome", color=(0.875, 0.902, 0.933), metallic=0.95, roughness=0.15)
+stop_l_frame = box(0.3016, 0.03, 0.1612, at=(-2.08, 0.915, 1.66))
+  | mat("chrome", color=(0.875, 0.902, 0.933), metallic=0.95, roughness=0.15)
+stop_r_frame = box(0.3016, 0.03, 0.1612, at=(-1.68, 0.915, 1.66))
+  | mat("chrome", color=(0.875, 0.902, 0.933), metallic=0.95, roughness=0.15)
+group("tail_lamp", ["rear_panel", "tail_l_bezel", "tail_r_bezel", "stop_l_frame", "stop_r_frame"])
+
+# ---------------- ヒューズボックス（灯丝は three.js 側で溶断アニメ） ----------------
+fuse_box_body = box(0.96, 0.14, 0.46, at=(0, 0.9, 2.02))
+  | mat("plastic", color=(0.165, 0.188, 0.22), metallic=0.15, roughness=0.7)
+fuse_busbar = box(0.9, 0.03, 0.04, at=(0, 0.82, 1.83))
+  | mat("copper", color=(0.753, 0.478, 0.227), metallic=0.9, roughness=0.35)
+fuse_clip_0 = box(0.13, 0.05, 0.03, at=(-0.3, 0.825, 2.175))
+  | mat("copper", color=(0.753, 0.478, 0.227), metallic=0.9, roughness=0.35)
+fuse_clip_1 = box(0.13, 0.05, 0.03, at=(-0.3, 0.825, 1.865))
+  | mat("copper", color=(0.753, 0.478, 0.227), metallic=0.9, roughness=0.35)
+fuse_clip_2 = box(0.13, 0.05, 0.03, at=(0, 0.825, 2.175))
+  | mat("copper", color=(0.753, 0.478, 0.227), metallic=0.9, roughness=0.35)
+fuse_clip_3 = box(0.13, 0.05, 0.03, at=(0, 0.825, 1.865))
+  | mat("copper", color=(0.753, 0.478, 0.227), metallic=0.9, roughness=0.35)
+fuse_clip_4 = box(0.13, 0.05, 0.03, at=(0.3, 0.825, 2.175))
+  | mat("copper", color=(0.753, 0.478, 0.227), metallic=0.9, roughness=0.35)
+fuse_clip_5 = box(0.13, 0.05, 0.03, at=(0.3, 0.825, 1.865))
+  | mat("copper", color=(0.753, 0.478, 0.227), metallic=0.9, roughness=0.35)
+# ヒューズ 3 本：ガラス管（0.26 × 0.05 / 0.045）＋ 両端の銅キャップ
+fuse_head_glass = cyl(0.05, 0.2132, segs=12, at=(-0.3, 0.81, 2.02))
+  | mat("glass", color=(0.561, 0.831, 0.91), metallic=0.1, roughness=0.08, alpha=0.18)
+fuse_head_cap_a = cyl(0.054, 0.0416, segs=12, at=(-0.3, 0.81, 2.1318))
+  | mat("copper", color=(0.753, 0.478, 0.227), metallic=0.9, roughness=0.35)
+fuse_head_cap_b = cyl(0.054, 0.0416, segs=12, at=(-0.3, 0.81, 1.9082))
+  | mat("copper", color=(0.753, 0.478, 0.227), metallic=0.9, roughness=0.35)
+fuse_tail_glass = cyl(0.045, 0.2132, segs=12, at=(0, 0.81, 2.02))
+  | mat("glass", color=(0.561, 0.831, 0.91), metallic=0.1, roughness=0.08, alpha=0.18)
+fuse_tail_cap_a = cyl(0.0486, 0.0416, segs=12, at=(0, 0.81, 2.1318))
+  | mat("copper", color=(0.753, 0.478, 0.227), metallic=0.9, roughness=0.35)
+fuse_tail_cap_b = cyl(0.0486, 0.0416, segs=12, at=(0, 0.81, 1.9082))
+  | mat("copper", color=(0.753, 0.478, 0.227), metallic=0.9, roughness=0.35)
+fuse_wiper_glass = cyl(0.045, 0.2132, segs=12, at=(0.3, 0.81, 2.02))
+  | mat("glass", color=(0.561, 0.831, 0.91), metallic=0.1, roughness=0.08, alpha=0.18)
+fuse_wiper_cap_a = cyl(0.0486, 0.0416, segs=12, at=(0.3, 0.81, 2.1318))
+  | mat("copper", color=(0.753, 0.478, 0.227), metallic=0.9, roughness=0.35)
+fuse_wiper_cap_b = cyl(0.0486, 0.0416, segs=12, at=(0.3, 0.81, 1.9082))
+  | mat("copper", color=(0.753, 0.478, 0.227), metallic=0.9, roughness=0.35)
+group("fuse", [
+  "fuse_box_body", "fuse_busbar", "fuse_clip_0", "fuse_clip_1", "fuse_clip_2", "fuse_clip_3",
+  "fuse_clip_4", "fuse_clip_5",
+  "fuse_head_glass", "fuse_head_cap_a", "fuse_head_cap_b",
+  "fuse_tail_glass", "fuse_tail_cap_a", "fuse_tail_cap_b",
+  "fuse_wiper_glass", "fuse_wiper_cap_a", "fuse_wiper_cap_b"
+])
+
+# ---------------- リレー（衔铁は three.js で rotation.z 駆動） ----------------
+relay_base = box(0.42, 0.3, 0.04) | mat("steel", color=(0.604, 0.651, 0.698), metallic=0.85, roughness=0.35)
+relay_base = relay_base | move(0, 0.84, 1.34)
+relay_cover = box(0.4, 0.28, 0.3) | mat("glass", color=(0.561, 0.831, 0.91), metallic=0.1, roughness=0.08, alpha=0.18)
+relay_cover = relay_cover | move(0, 0.84, 1.49)
+relay_core = cyl(0.03, 0.24, segs=10, axis=y, at=(-0.1, 0.84, 1.46))
+  | mat("steel", color=(0.604, 0.651, 0.698), metallic=0.85, roughness=0.35)
+relay_contact = box(0.06, 0.09, 0.05, at=(0.14, 0.78, 1.39))
+  | mat("steel", color=(0.604, 0.651, 0.698), metallic=0.85, roughness=0.35)
+relay_armature_plate = box(0.05, 0.12, 0.22, at=(0.15, 0.87, 1.47))
+  | mat("steel", color=(0.604, 0.651, 0.698), metallic=0.85, roughness=0.35)
+group("relay/armature", ["relay_armature_plate"])
+group("relay", ["relay_base", "relay_cover", "relay_core", "relay_contact"])
+
+# ---------------- スイッチパネル（ロッカー 3 個：パドル回転＋表示灯） ----------------
+switch_plate = box(1.0, 0.08, 0.32, at=(0, 0.86, 0.95))
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+rocker_light_bezel = box(0.154, 0.03, 0.2, at=(-0.3, 0.83, 0.98))
+  | mat("plastic", color=(0.165, 0.188, 0.22), metallic=0.15, roughness=0.7)
+rocker_hazard_bezel = box(0.182, 0.03, 0.2, at=(0, 0.83, 0.98))
+  | mat("plastic", color=(0.165, 0.188, 0.22), metallic=0.15, roughness=0.7)
+rocker_wiper_bezel = box(0.154, 0.03, 0.2, at=(0.3, 0.83, 0.98))
+  | mat("plastic", color=(0.165, 0.188, 0.22), metallic=0.15, roughness=0.7)
+rocker_light_paddle = box(0.11, 0.05, 0.16, at=(-0.3, 0.81, 0.98))
+  | mat("plastic", color=(0.165, 0.188, 0.22), metallic=0.15, roughness=0.7)
+rocker_light_mark = box(0.0682, 0.012, 0.032, at=(-0.3, 0.778, 1.0248))
+  | mat("rocker_mark_cyan", color=(0.345, 0.769, 0.863), metallic=0.1, roughness=0.3, emissive=(0.345, 0.769, 0.863), emissive_strength=0.05)
+rocker_hazard_paddle = box(0.13, 0.05, 0.16, at=(0, 0.81, 0.98))
+  | mat("plastic", color=(0.165, 0.188, 0.22), metallic=0.15, roughness=0.7)
+rocker_hazard_mark = box(0.0806, 0.012, 0.032, at=(0, 0.778, 1.0248))
+  | mat("rocker_mark_amber", color=(1.0, 0.647, 0.141), metallic=0.1, roughness=0.3, emissive=(1.0, 0.647, 0.141), emissive_strength=0.05)
+rocker_wiper_paddle = box(0.11, 0.05, 0.16, at=(0.3, 0.81, 0.98))
+  | mat("plastic", color=(0.165, 0.188, 0.22), metallic=0.15, roughness=0.7)
+rocker_wiper_mark = box(0.0682, 0.012, 0.032, at=(0.3, 0.778, 1.0248))
+  | mat("rocker_mark_green", color=(0.29, 0.871, 0.502), metallic=0.1, roughness=0.3, emissive=(0.29, 0.871, 0.502), emissive_strength=0.05)
+group("switch/rocker_light", ["rocker_light_paddle", "rocker_light_mark"])
+group("switch/rocker_hazard", ["rocker_hazard_paddle", "rocker_hazard_mark"])
+group("switch/rocker_wiper", ["rocker_wiper_paddle", "rocker_wiper_mark"])
+group("switch", ["switch_plate", "rocker_light_bezel", "rocker_hazard_bezel", "rocker_wiper_bezel"])
+
+# ---------------- フラッシャ ----------------
+flasher_body = box(0.22, 0.12, 0.26, at=(-0.9, 0.88, 0.95))
+  | mat("plastic", color=(0.165, 0.188, 0.22), metallic=0.15, roughness=0.7)
+flasher_can = cyl(0.05, 0.06, segs=12, axis=y, at=(-0.9, 0.83, 0.89))
+  | mat("copper", color=(0.753, 0.478, 0.227), metallic=0.9, roughness=0.35)
+group("flasher", ["flasher_body", "flasher_can"])
+
+# ---------------- バッテリ（three.y で -0.25 rad 回転） ----------------
+battery_body = box(0.42, 0.28, 0.3) | rot(0, 0, -14.3239) | move(-1.05, -0.45, 0.15)
+  | mat("plastic", color=(0.165, 0.188, 0.22), metallic=0.15, roughness=0.7)
+battery_cap = box(0.4032, 0.2688, 0.036) | rot(0, 0, -14.3239) | move(-1.05, -0.45, 0.294)
+  | mat("plastic", color=(0.165, 0.188, 0.22), metallic=0.15, roughness=0.7)
+battery_term_neg = cyl(0.035, 0.08, segs=12, at=(-1.1721, -0.4188, 0.34))
+  | mat("copper", color=(0.753, 0.478, 0.227), metallic=0.9, roughness=0.35)
+battery_term_pos = cyl(0.035, 0.08, segs=12, at=(-0.9279, -0.4812, 0.34))
+  | mat("copper", color=(0.753, 0.478, 0.227), metallic=0.9, roughness=0.35)
+group("battery", ["battery_body", "battery_cap", "battery_term_neg", "battery_term_pos"])
+
+# ---------------- ボデーアース（接地記号） ----------------
+ground_lead = box(0.02, 0.02, 0.12, at=(-1.28, 0.92, 0.94))
+  | mat("steel", color=(0.604, 0.651, 0.698), metallic=0.85, roughness=0.35)
+ground_bar_0 = box(0.2, 0.03, 0.016, at=(-1.28, 0.92, 0.88))
+  | mat("steel", color=(0.604, 0.651, 0.698), metallic=0.85, roughness=0.35)
+ground_bar_1 = box(0.13, 0.03, 0.016, at=(-1.28, 0.92, 0.845))
+  | mat("steel", color=(0.604, 0.651, 0.698), metallic=0.85, roughness=0.35)
+ground_bar_2 = box(0.07, 0.03, 0.016, at=(-1.28, 0.92, 0.81))
+  | mat("steel", color=(0.604, 0.651, 0.698), metallic=0.85, roughness=0.35)
+group("ground", ["ground_lead", "ground_bar_0", "ground_bar_1", "ground_bar_2"])
+
+# ---------------- ワイパ（ガラス + モータ + アーム） ----------------
+windshield = box(1.0, 0.04, 0.62, at=(1.88, 0.94, 0.95))
+  | mat("glass", color=(0.561, 0.831, 0.91), metallic=0.1, roughness=0.08, alpha=0.18)
+wiper_frame_h_0 = box(1.06, 0.05, 0.05, at=(1.88, 0.9, 1.26))
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+wiper_frame_h_1 = box(1.06, 0.05, 0.05, at=(1.88, 0.9, 0.64))
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+wiper_frame_v_0 = box(0.05, 0.05, 0.66, at=(2.39, 0.9, 0.95))
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+wiper_frame_v_1 = box(0.05, 0.05, 0.66, at=(1.37, 0.9, 0.95))
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+wiper_motor_body = cyl(0.055, 0.15, segs=20, axis=x, at=(1.4, 0.88, 0.69))
+  | mat("darkMetal", color=(0.169, 0.204, 0.251), metallic=0.6, roughness=0.55)
+wiper_motor_shaft = cyl(0.0088, 0.225, segs=12, axis=x, at=(1.4, 0.88, 0.69))
+  | mat("chrome", color=(0.875, 0.902, 0.933), metallic=0.95, roughness=0.15)
+wiper_motor_fin_0 = torus(0.0572, 0.00275, segs=20) | rot(0, 90, 0) | move(1.346, 0.88, 0.69)
+  | mat("darkMetal", color=(0.169, 0.204, 0.251), metallic=0.6, roughness=0.55)
+wiper_motor_fin_1 = torus(0.0572, 0.00275, segs=20) | rot(0, 90, 0) | move(1.373, 0.88, 0.69)
+  | mat("darkMetal", color=(0.169, 0.204, 0.251), metallic=0.6, roughness=0.55)
+wiper_motor_fin_2 = torus(0.0572, 0.00275, segs=20) | rot(0, 90, 0) | move(1.4, 0.88, 0.69)
+  | mat("darkMetal", color=(0.169, 0.204, 0.251), metallic=0.6, roughness=0.55)
+wiper_motor_fin_3 = torus(0.0572, 0.00275, segs=20) | rot(0, 90, 0) | move(1.427, 0.88, 0.69)
+  | mat("darkMetal", color=(0.169, 0.204, 0.251), metallic=0.6, roughness=0.55)
+wiper_motor_fin_4 = torus(0.0572, 0.00275, segs=20) | rot(0, 90, 0) | move(1.454, 0.88, 0.69)
+  | mat("darkMetal", color=(0.169, 0.204, 0.251), metallic=0.6, roughness=0.55)
+wiper_pivot_0 = cyl(0.035, 0.04, segs=12, axis=y, at=(2.06, 0.87, 0.66))
+  | mat("steel", color=(0.604, 0.651, 0.698), metallic=0.85, roughness=0.35)
+wiper_pivot_1 = cyl(0.035, 0.04, segs=12, axis=y, at=(1.7, 0.87, 0.66))
+  | mat("steel", color=(0.604, 0.651, 0.698), metallic=0.85, roughness=0.35)
+wiper_arm_a_arm = box(0.028, 0.02, 0.36, at=(2.06, 0.85, 0.84))
+  | mat("steel", color=(0.604, 0.651, 0.698), metallic=0.85, roughness=0.35)
+wiper_arm_a_blade = box(0.05, 0.016, 0.3, at=(2.06, 0.834, 0.86))
+  | mat("rubber", color=(0.106, 0.122, 0.149), metallic=0.0, roughness=0.95)
+wiper_arm_b_arm = box(0.028, 0.02, 0.36, at=(1.7, 0.85, 0.84))
+  | mat("steel", color=(0.604, 0.651, 0.698), metallic=0.85, roughness=0.35)
+wiper_arm_b_blade = box(0.05, 0.016, 0.3, at=(1.7, 0.834, 0.86))
+  | mat("rubber", color=(0.106, 0.122, 0.149), metallic=0.0, roughness=0.95)
+group("wiper/wiper_motor", [
+  "wiper_motor_body", "wiper_motor_shaft",
+  "wiper_motor_fin_0", "wiper_motor_fin_1", "wiper_motor_fin_2", "wiper_motor_fin_3", "wiper_motor_fin_4"
+])
+group("wiper/wiper_arm_a", ["wiper_arm_a_arm", "wiper_arm_a_blade"])
+group("wiper/wiper_arm_b", ["wiper_arm_b_arm", "wiper_arm_b_blade"])
+group("wiper", [
+  "windshield", "wiper_frame_h_0", "wiper_frame_h_1", "wiper_frame_v_0", "wiper_frame_v_1",
+  "wiper_pivot_0", "wiper_pivot_1"
+])
+
+# ---------------- 配線（赤 / 黒 / 橙；材质由 three.js 侧提供） ----------------
+wire_supply = tube([
+  (-0.93, -0.48, 0.35), (-0.9, -0.22, 0.72), (-0.86, 0.42, 1.4), (-0.62, 0.9, 1.96), (-0.48, 0.86, 2.02)
+], r=0.018) | mat("wire_red", color=(0.69, 0.224, 0.184), metallic=0.2, roughness=0.65)
+wire_ground = tube([
+  (-1.19, -0.42, 0.35), (-1.24, 0.16, 0.62), (-1.28, 0.88, 0.86), (-1.28, 0.91, 0.94)
+], r=0.018) | mat("wire_black", color=(0.114, 0.133, 0.161), metallic=0.2, roughness=0.7)
+wire_fuse_relay = tube([(0, 0.88, 1.79), (0, 0.88, 1.66)], r=0.018)
+  | mat("wire_red", color=(0.69, 0.224, 0.184), metallic=0.2, roughness=0.65)
+wire_switch_coil = tube([(-0.05, 0.84, 1.1), (-0.1, 0.88, 1.24), (-0.1, 0.88, 1.4)], r=0.018)
+  | mat("wire_black", color=(0.114, 0.133, 0.161), metallic=0.2, roughness=0.7)
+wire_head_a = tube([
+  (0.26, 0.88, 1.52), (0.95, 0.92, 1.52), (1.45, 0.9, 1.8), (1.68, 0.9, 2.06)
+], r=0.018) | mat("wire_red", color=(0.69, 0.224, 0.184), metallic=0.2, roughness=0.65)
+wire_head_b = tube([(0.95, 0.92, 1.52), (1.6, 0.92, 1.85), (2.08, 0.9, 2.06)], r=0.018)
+  | mat("wire_red", color=(0.69, 0.224, 0.184), metallic=0.2, roughness=0.65)
+wire_tail_a = tube([
+  (-0.26, 0.88, 1.52), (-0.95, 0.92, 1.66), (-1.55, 0.92, 2.0), (-1.68, 0.9, 2.06)
+], r=0.018) | mat("wire_red", color=(0.69, 0.224, 0.184), metallic=0.2, roughness=0.65)
+wire_tail_b = tube([(-0.95, 0.92, 1.66), (-1.85, 0.92, 1.9), (-2.08, 0.9, 2.06)], r=0.018)
+  | mat("wire_red", color=(0.69, 0.224, 0.184), metallic=0.2, roughness=0.65)
+wire_tail_link = tube([(-1.68, 0.92, 1.9), (-1.68, 0.9, 1.66)], r=0.018)
+  | mat("wire_red", color=(0.69, 0.224, 0.184), metallic=0.2, roughness=0.65)
+wire_turn_front = tube([
+  (-0.78, 0.86, 1.0), (0.7, 0.92, 1.22), (1.3, 0.92, 1.55), (1.47, 0.9, 1.84)
+], r=0.018) | mat("wire_amber", color=(0.725, 0.525, 0.184), metallic=0.25, roughness=0.6)
+wire_turn_rear = tube([
+  (-0.95, 0.86, 0.83), (-1.25, 0.92, 1.15), (-1.6, 0.92, 1.72), (-1.43, 0.9, 1.84)
+], r=0.018) | mat("wire_amber", color=(0.725, 0.525, 0.184), metallic=0.25, roughness=0.6)
+wire_wiper = tube([(0.45, 0.88, 1.85), (0.85, 0.92, 1.45), (1.4, 0.92, 1.05), (1.4, 0.88, 0.73)], r=0.018)
+  | mat("wire_black", color=(0.114, 0.133, 0.161), metallic=0.2, roughness=0.7)

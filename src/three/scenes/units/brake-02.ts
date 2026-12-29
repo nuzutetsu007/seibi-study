@@ -2,30 +2,44 @@
  * brake-02 ドラム・ブレーキとディスク・ブレーキ
  * 左：鼓式（制动鼓 + 制动蹄 / 摩擦衬片 + 轮缸），右：盘式（制动盘 + 卡钳 + 制动片）。
  * `type` 切换/同时展示，`brake` 让制动片夹紧、制动蹄张开并摩擦发热。
+ *
+ * 静的形状は Sculta モデル（models/scenes/brake-02.sculta）から読み込む。
+ * three.js 側はスロットの表示切替（disc_slot / drum_slot）、回転・挟み込みのアニメーション、
+ * 摩擦発熱の emissive、ゲージ・説明板のみ。
  */
-import * as THREE from 'three';
 import {
-  createBoxMesh,
-  createCylinderMesh,
   createGauge,
+  createGlowMaterial,
   createMaterials,
   createPlate,
-  createPlatform,
   defineScene,
   disposeMaterials,
   disposeObject,
-  setPartId,
+  loadScultaModel,
+  PALETTE,
   type SceneDefinition,
   type SceneInstance,
   type SceneParams,
 } from '../../kit';
-import {
-  createBrakeDiscAssembly,
-  createBrakeDrumAssembly,
-  frac,
-  setGlow,
-  setSlot,
-} from './brakes';
+import { frac, setGlow, setSlot } from './brakes';
+
+/* ---------------- アニメーション基準値（.sculta と同じ値） ---------------- */
+const DISC_SLOT_X = 1.15;
+const DRUM_SLOT_X = -1.15;
+const DISC_CENTER: [number, number, number] = [1.15, 0.95, 0];
+const DRUM_CENTER: [number, number, number] = [-1.15, 0.95, 0];
+/** 制动片の初期ギャップ（= thickness/2 + 0.014、thickness 0.06） */
+const PAD_GAP = 0.044;
+/** 解除時の追加クリアランス */
+const PAD_CLEARANCE = 0.028;
+/** 解除状態でのパッド中心 Z（= モデルに焼き込んだ位置） */
+const PAD_REST_Z = PAD_GAP + PAD_CLEARANCE;
+const DISC_PAD_POSITION: [number, number] = [1.40541, 1.20541];
+const DRUM_SHOE_LEFT_X = -1.402;
+const DRUM_SHOE_RIGHT_X = -0.898;
+const DRUM_SHOE_OUT = 0.0315; // radius * 0.075 （radius = 0.42）
+const DRUM_PISTON_A_X = -1.2844;
+const DRUM_PISTON_B_X = -1.0156;
 
 const scene: SceneDefinition = defineScene({
   id: 'brake-02',
@@ -166,67 +180,51 @@ const scene: SceneDefinition = defineScene({
     },
   ],
 
-  build(): SceneInstance {
+
+  async build(ctx): Promise<SceneInstance> {
     const mats = createMaterials();
-    const root = new THREE.Group();
-    root.name = 'brake-02-root';
+    /** 摩擦発熱（暗い状態で作成し、update で emissive を上げる） */
+    const heatMat = createGlowMaterial(PALETTE.hot, 0.05, { opacity: 0.4, transparent: true });
 
-    root.add(createPlatform({ width: 6, depth: 3.4 }));
+    /* ---------------- Sculta モデル：ディスク側 / ドラム側 ---------------- */
+    const model = await loadScultaModel('brake-02', {
+      mats,
+      rootName: 'brake-02-root',
+      materials: { heatGlow: heatMat },
+      bindings: {
+        disc_slot: { noPartId: true, pivot: [DISC_SLOT_X, 0, 0] },
+        drum_slot: { noPartId: true, pivot: [DRUM_SLOT_X, 0, 0] },
+        disc_rotor: { partId: 'disc-rotor', pivot: DISC_CENTER },
+        disc_heat: { noPartId: true, pivot: DISC_CENTER },
+        disc_caliper_body: { partId: 'caliper', pivot: [1.38759, 1.18759, 0] },
+        disc_pad_a: { partId: 'brake-pad', pivot: [DISC_PAD_POSITION[0], DISC_PAD_POSITION[1], -PAD_REST_Z] },
+        disc_pad_b: { partId: 'brake-pad', pivot: [DISC_PAD_POSITION[0], DISC_PAD_POSITION[1], PAD_REST_Z] },
+        drum_spin: { partId: 'brake-drum', pivot: DRUM_CENTER },
+        drum_heat: { noPartId: true, pivot: DRUM_CENTER },
+        shoe_left: { partId: 'brake-shoe', pivot: [DRUM_SHOE_LEFT_X, 0.95, 0.015] },
+        shoe_lining_l: { partId: 'lining', pivot: [-1.4692, 0.95, 0.015] },
+        shoe_right: { noPartId: true, pivot: [DRUM_SHOE_RIGHT_X, 0.95, 0.015] },
+        drum_wc_house: { partId: 'drum-wheel-cylinder', pivot: [-1.15, 1.2608, 0.01] },
+        drum_wc_piston_a: { noPartId: true, pivot: [DRUM_PISTON_A_X, 1.2608, 0.01] },
+        drum_wc_piston_b: { noPartId: true, pivot: [DRUM_PISTON_B_X, 1.2608, 0.01] },
+      },
+      hotspots: ctx.hotspots,
+    });
+    const root = model.root;
 
-    /* ---------------- 槽位（可切换） ---------------- */
-    const discSlot = new THREE.Group();
-    discSlot.name = 'disc-slot';
-    discSlot.position.set(1.15, 0, 0);
-    root.add(discSlot);
-
-    const drumSlot = new THREE.Group();
-    drumSlot.name = 'drum-slot';
-    drumSlot.position.set(-1.15, 0, 0);
-    root.add(drumSlot);
-
-    // 支架（轴 + 立柱）
-    const addStand = (slot: THREE.Group, axleLen: number): void => {
-      slot.add(
-        createCylinderMesh(0.055, 0.055, axleLen, mats.steelDark, {
-          position: [0, 0.95, -axleLen / 2 - 0.02],
-          rotation: [Math.PI / 2, 0, 0],
-          radialSegments: 12,
-          name: 'axle',
-        }),
-      );
-      slot.add(
-        createBoxMesh([0.12, 0.92, 0.12], mats.darkMetal, {
-          position: [0, 0.46, -0.52],
-          name: 'post',
-        }),
-      );
-      slot.add(
-        createBoxMesh([0.3, 0.08, 0.3], mats.darkMetal, {
-          position: [0, 0.9, -0.42],
-          name: 'post-head',
-        }),
-      );
-    };
-    addStand(discSlot, 0.34);
-    addStand(drumSlot, 0.34);
-
-    /* ---------------- 盘式制动 ---------------- */
-    const disc = createBrakeDiscAssembly(mats, { radius: 0.42, thickness: 0.06 });
-    disc.group.position.set(0, 0.95, 0);
-    setPartId(disc.spin, 'disc-rotor');
-    setPartId(disc.caliper, 'caliper');
-    for (const pad of disc.pads) setPartId(pad, 'brake-pad');
-    discSlot.add(disc.group);
-
-    /* ---------------- 鼓式制动 ---------------- */
-    const drum = createBrakeDrumAssembly(mats, { radius: 0.42, depth: 0.24 });
-    drum.group.position.set(0, 0.95, 0);
-    setPartId(drum.spin, 'brake-drum');
-    setPartId(drum.shoes[0], 'brake-shoe');
-    setPartId(drum.cylinder, 'drum-wheel-cylinder');
-    const lining = drum.shoes[0].getObjectByName('lining');
-    if (lining) setPartId(lining, 'lining');
-    drumSlot.add(drum.group);
+    /** スロット（表示切替時は子ごと視界の外へ沈める） */
+    const discSlot = model.find('disc_slot');
+    const drumSlot = model.find('drum_slot');
+    const discRotor = model.find('disc_rotor');
+    const discHeat = model.find('disc_heat');
+    const discPadA = model.find('disc_pad_a');
+    const discPadB = model.find('disc_pad_b');
+    const drumSpin = model.find('drum_spin');
+    const drumHeat = model.find('drum_heat');
+    const shoeLeft = model.find('shoe_left');
+    const shoeRight = model.find('shoe_right');
+    const drumPistonA = model.find('drum_wc_piston_a');
+    const drumPistonB = model.find('drum_wc_piston_b');
 
     /* ---------------- 仪表 + 说明板 ---------------- */
     const gauge = createGauge({
@@ -270,16 +268,24 @@ const scene: SceneDefinition = defineScene({
       setSlot(discSlot, showDisc);
       setSlot(drumSlot, showDrum);
 
-      // 制动片夹紧 / 制动蹄张开 + 摩擦发热
-      disc.setBrake(brake);
-      drum.setBrake(brake);
-      setGlow(disc.heat, 0.03 + brake * 1.6);
-      setGlow(drum.heat, 0.03 + brake * 1.3);
+      // 盤式：制动片がローータを両側から挟む
+      const clearance = (1 - brake) * PAD_CLEARANCE;
+      discPadA.position.z = -(PAD_GAP + clearance);
+      discPadB.position.z = PAD_GAP + clearance;
+      setGlow([discHeat], 0.03 + brake * 1.6);
 
-      // 车轮转速随制动下降（示意）
+      // 鼓式：制动蹄が外側へ張り出し、ホイール・シリンダのピストンが押し出す
+      const out = brake * DRUM_SHOE_OUT;
+      shoeLeft.position.x = DRUM_SHOE_LEFT_X - out;
+      shoeRight.position.x = DRUM_SHOE_RIGHT_X + out;
+      drumPistonA.position.x = DRUM_PISTON_A_X - out * 0.5;
+      drumPistonB.position.x = DRUM_PISTON_B_X + out * 0.5;
+      setGlow([drumHeat], 0.03 + brake * 1.3);
+
+      // 車輪の回転は制動で落ちる（示意）
       spinAngle += dt * 1.6 * (1 - brake * 0.94);
-      disc.spin.rotation.z = spinAngle;
-      drum.spin.rotation.z = -spinAngle;
+      discRotor.rotation.z = spinAngle;
+      drumSpin.rotation.z = -spinAngle;
 
       gauge.update(brake * 100);
 
@@ -321,6 +327,7 @@ const scene: SceneDefinition = defineScene({
         gauge.dispose();
         plate.dispose();
         disposeMaterials(mats);
+        heatMat.dispose();
         disposeObject(root);
       },
     };

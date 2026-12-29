@@ -9,30 +9,45 @@
  */
 import * as THREE from 'three';
 import {
-  createBoxMesh,
-  createCylinderMesh,
   createFlow,
   createGauge,
-  createGear,
   createMaterials,
-  createPipe,
   createPlate,
-  createPlatform,
   defineScene,
   disposeMaterials,
   disposeObject,
+  loadScultaModel,
   setPartId,
   type SceneDefinition,
   type SceneInstance,
   type SceneParams,
+  type ScultaPartBinding,
 } from '../../kit';
-import { axisRotation, createCvtPulley, createShaft } from './drive/parts';
 
 /* 机构所在的轴线高度；AT / CVT 都在 XY 平面内（轴线 = Z） */
 const AXIS_Y = 1.1;
 /* CVT 两轮中心到中间的距离与皮带宽度 */
 const PULLEY_L = 0.8;
 const BELT_WIDTH = 0.234;
+/* CVT 锥盘（与 Sculta 模型一致） */
+const PULLEY_BASE_R = 0.36;
+const PULLEY_INNER_R = 0.03;
+const PULLEY_DEPTH = 0.12;
+const PULLEY_MIN_GAP = 0.02;
+const PULLEY_MAX_GAP = 0.12;
+/* 初始沟幅（= setGap(0.5)） */
+const PULLEY_GAP0 = (PULLEY_MIN_GAP + PULLEY_MAX_GAP) / 2;
+const FLANGE_Z0 = PULLEY_GAP0 / 2 + PULLEY_DEPTH / 2;
+/* 行星齿轮机构中心与行星轮所在半径 */
+const PLANET_X = 0.32;
+const PLANET_ORBIT = 0.23;
+/* ATF 油路中心线（= Sculta 模型的管道） */
+const ATF_PATH: [number, number, number][] = [
+  [0.05, 0.55, 0],
+  [-0.25, 0.62, 0],
+  [-0.6, 0.78, 0],
+  [-0.82, 0.9, 0],
+];
 
 const AT_ONLY = ['torque-converter', 'stator', 'lockup', 'planetary-gear', 'atf'];
 const CVT_ONLY = ['pulley', 'cvt-belt'];
@@ -235,12 +250,10 @@ const scene: SceneDefinition = defineScene({
     },
   ],
 
-  build(): SceneInstance {
+  async build(ctx): Promise<SceneInstance> {
     const mats = createMaterials();
     const root = new THREE.Group();
     root.name = 'drive-03-root';
-
-    root.add(createPlatform({ width: 4.6, depth: 3.2 }));
 
     /* 热点锚点代理：先加入 root，保证 followPart 取到的是它们（随模式移动） */
     const anchors = new Map<string, THREE.Object3D>();
@@ -252,223 +265,89 @@ const scene: SceneDefinition = defineScene({
       anchors.set(id, anchor);
     }
 
-    /* ================= AT ================= */
-    const atGroup = new THREE.Group();
-    atGroup.name = 'at-group';
-    root.add(atGroup);
-
-    /* --- トルク・コンバータ（ポンプ / タービン / ステータ / ロックアップ） --- */
-    const tc = new THREE.Group();
-    tc.name = 'torque-converter';
-    tc.position.set(-0.85, AXIS_Y, 0);
-    setPartId(tc, 'torque-converter');
-    atGroup.add(tc);
-    tc.add(
-      createCylinderMesh(0.37, 0.37, 0.36, mats.cutaway, {
-        rotation: axisRotation('z'),
-        radialSegments: 22,
-        openEnded: true,
-        name: 'tc-housing',
-      }),
-    );
-
-    // ポンプ（インペラ）：发动机带动，搅动 ATF
-    const pump = new THREE.Group();
-    pump.name = 'pump';
-    pump.position.set(0, 0, -0.12);
-    pump.add(
-      createCylinderMesh(0.26, 0.26, 0.07, mats.steel, {
-        rotation: axisRotation('z'),
-        radialSegments: 20,
-        name: 'pump-disc',
-      }),
-    );
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2;
-      pump.add(
-        createBoxMesh([0.16, 0.05, 0.09], mats.steelDark, {
-          position: [Math.cos(a) * 0.16, Math.sin(a) * 0.16, 0],
-          rotation: [0, 0, a],
-          name: 'impeller-vane',
-        }),
-      );
-    }
-    tc.add(pump);
-
-    // タービン（ランナ）：被 ATF 油流推动，输出动力
-    const turbine = new THREE.Group();
-    turbine.name = 'turbine';
-    turbine.position.set(0, 0, 0.12);
-    turbine.add(
-      createCylinderMesh(0.24, 0.24, 0.07, mats.aluminum, {
-        rotation: axisRotation('z'),
-        radialSegments: 20,
-        name: 'turbine-disc',
-      }),
-    );
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2 + 0.2;
-      turbine.add(
-        createBoxMesh([0.14, 0.05, 0.09], mats.steel, {
-          position: [Math.cos(a) * 0.15, Math.sin(a) * 0.15, 0],
-          rotation: [0, 0, a],
-          name: 'runner-vane',
-        }),
-      );
-    }
-    tc.add(turbine);
-
-    // ステータ：低速時にトルクを大きくする
-    const stator = new THREE.Group();
-    stator.name = 'stator';
-    stator.add(
-      createCylinderMesh(0.13, 0.13, 0.11, mats.copper, {
-        rotation: axisRotation('z'),
-        radialSegments: 18,
-        name: 'stator-hub',
-      }),
-    );
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2;
-      stator.add(
-        createBoxMesh([0.13, 0.05, 0.1], mats.chrome, {
-          position: [Math.cos(a) * 0.09, Math.sin(a) * 0.09, 0],
-          rotation: [0, 0, a],
-          name: 'stator-vane',
-        }),
-      );
-    }
-    setPartId(stator, 'stator');
-    tc.add(stator);
-
-    // ロックアップ・クラッチ：高速時に流体の滑りをなくす
-    const lockup = createCylinderMesh(0.2, 0.2, 0.03, mats.copper, {
-      rotation: axisRotation('z'),
-      radialSegments: 18,
-      position: [-0.85, AXIS_Y, 0.2],
-      name: 'lockup-clutch',
-    });
-    setPartId(lockup, 'lockup');
-    atGroup.add(lockup);
-
-    /* --- 遊星歯車機構 --- */
-    const planetary = new THREE.Group();
-    planetary.name = 'planetary-gear';
-    planetary.position.set(0.32, AXIS_Y, 0);
-    setPartId(planetary, 'planetary-gear');
-    atGroup.add(planetary);
-
-    const sunGear = createGear({
-      teeth: 10,
-      outerRadius: 0.12,
-      thickness: 0.1,
-      material: mats.copper,
-      name: 'sun-gear',
-    });
-    planetary.add(sunGear);
-
-    // リングギヤ：齿圈（制动器固定）
-    const ringGear = createGear({
-      teeth: 32,
-      outerRadius: 0.44,
-      thickness: 0.1,
-      toothDepth: 0.04,
-      holeRadius: 0.36,
-      material: mats.steelDark,
-      name: 'ring-gear',
-    });
-    planetary.add(ringGear);
-
-    const carrier = new THREE.Group();
-    carrier.name = 'carrier';
-    planetary.add(carrier);
-    const planets: THREE.Mesh[] = [];
-    for (let i = 0; i < 3; i++) {
+    /* 行星轮中心（与 Sculta 模型同一公式） */
+    const planetCenters: [number, number, number][] = [0, 1, 2].map((i) => {
       const a = (i / 3) * Math.PI * 2 + Math.PI / 2;
-      const px = Math.cos(a) * 0.23;
-      const py = Math.sin(a) * 0.23;
-      carrier.add(
-        createBoxMesh([0.23, 0.045, 0.045], mats.steel, {
-          position: [Math.cos(a) * 0.115, Math.sin(a) * 0.115, -0.06],
-          rotation: [0, 0, a],
-          name: 'carrier-arm',
-        }),
-      );
-      const planet = createGear({
-        teeth: 10,
-        outerRadius: 0.11,
-        thickness: 0.1,
-        material: mats.steel,
-        name: 'planet-gear',
-      });
-      planet.position.set(px, py, 0.02);
-      carrier.add(planet);
-      planets.push(planet);
-    }
-    // 行星架输出轴（示意）
-    carrier.add(
-      createShaft({
-        length: 0.5,
-        radius: 0.06,
-        axis: 'z',
-        material: mats.steelDark,
-        name: 'output-shaft',
-      }),
-    );
-
-    // クラッチ・パック（サンギヤ / キャリヤ / リングギヤを固定・連結する）
-    for (let i = 0; i < 5; i++) {
-      atGroup.add(
-        createCylinderMesh(0.22, 0.22, 0.022, i % 2 === 0 ? mats.steel : mats.copper, {
-          rotation: axisRotation('z'),
-          radialSegments: 18,
-          position: [0.95, AXIS_Y, -0.07 + i * 0.035],
-          name: 'clutch-plate',
-        }),
-      );
-    }
-
-    // バルブ・ボディ（油圧で変速を制御）+ ATF 油路
-    const valveBody = new THREE.Group();
-    valveBody.name = 'valve-body';
-    valveBody.position.set(0.32, 0.42, 0);
-    setPartId(valveBody, 'atf');
-    atGroup.add(valveBody);
-    valveBody.add(
-      createBoxMesh([0.62, 0.2, 0.3], mats.aluminum, { name: 'valve-block' }),
-      createBoxMesh([0.62, 0.03, 0.32], mats.steelDark, {
-        position: [0, 0.115, 0],
-        name: 'valve-cover',
-      }),
-    );
-    for (let i = 0; i < 3; i++) {
-      valveBody.add(
-        createCylinderMesh(0.04, 0.04, 0.1, mats.copper, {
-          rotation: axisRotation('y'),
-          radialSegments: 10,
-          position: [-0.2 + i * 0.2, 0.14, 0],
-          name: 'solenoid-valve',
-        }),
-      );
-    }
-
-    const atfPipe = createPipe({
-      points: [
-        [0.05, 0.55, 0],
-        [-0.25, 0.62, 0],
-        [-0.6, 0.78, 0],
-        [-0.82, 0.9, 0],
-      ],
-      radius: 0.03,
-      material: mats.copper,
-      tubularSegments: 28,
-      radialSegments: 8,
-      flow: { color: 0xf5a524, count: 12, size: 0.05, speed: 0.4 },
-      name: 'atf-line',
+      return [PLANET_X + Math.cos(a) * PLANET_ORBIT, AXIS_Y + Math.sin(a) * PLANET_ORBIT, 0.02];
     });
-    atGroup.add(atfPipe.group);
 
-    // 動力の流れ（トルク・コンバータ → 遊星歯車 → 出力）
+    /* ---------------- Sculta 模型：AT（トルク・コンバータ + 遊星歯車）+ CVT ---------------- */
+    const bindings: Record<string, string | ScultaPartBinding> = {
+      at_group: { noPartId: true, pivot: [0, 0, 0] },
+      cvt_group: { noPartId: true, pivot: [0, 0, 0] },
+      torque_converter: 'torque-converter',
+      pump: { noPartId: true, pivot: [-0.85, AXIS_Y, -0.12] },
+      turbine: { noPartId: true, pivot: [-0.85, AXIS_Y, 0.12] },
+      stator: 'stator',
+      lockup: { partId: 'lockup', pivot: [-0.85, AXIS_Y, 0.2] },
+      planetary_gear: 'planetary-gear',
+      sun_gear: { noPartId: true, pivot: [PLANET_X, AXIS_Y, 0] },
+      carrier: { noPartId: true, pivot: [PLANET_X, AXIS_Y, 0] },
+      planet_0: { noPartId: true, pivot: planetCenters[0] },
+      planet_1: { noPartId: true, pivot: planetCenters[1] },
+      planet_2: { noPartId: true, pivot: planetCenters[2] },
+      valve_body: 'atf',
+      primary: { partId: 'pulley', pivot: [-PULLEY_L, AXIS_Y, 0] },
+      p1_flange_l: { noPartId: true, pivot: [-PULLEY_L, AXIS_Y, -FLANGE_Z0] },
+      p1_flange_r: { noPartId: true, pivot: [-PULLEY_L, AXIS_Y, FLANGE_Z0] },
+      secondary: { partId: 'pulley', pivot: [PULLEY_L, AXIS_Y, 0] },
+      p2_flange_l: { noPartId: true, pivot: [PULLEY_L, AXIS_Y, -FLANGE_Z0] },
+      p2_flange_r: { noPartId: true, pivot: [PULLEY_L, AXIS_Y, FLANGE_Z0] },
+      belt_top: 'cvt-belt',
+      belt_bottom: 'cvt-belt',
+    };
+    const model = await loadScultaModel('drive-03', {
+      mats,
+      rootName: 'drive-03-model',
+      bindings,
+      hotspots: ctx.hotspots,
+    });
+    root.add(model.root);
+
+    const atGroup = model.find('at_group');
+    const cvtGroup = model.find('cvt_group');
+
+    const pump = model.find('pump');
+    const turbine = model.find('turbine');
+    const lockup = model.find('lockup');
+    const sunGear = model.find('sun_gear');
+    const carrier = model.find('carrier');
+    const planets = [model.find('planet_0'), model.find('planet_1'), model.find('planet_2')];
+
+    const primary = model.find('primary');
+    const secondary = model.find('secondary');
+    const primaryFlangeL = model.find('p1_flange_l');
+    const primaryFlangeR = model.find('p1_flange_r');
+    const secondaryFlangeL = model.find('p2_flange_l');
+    const secondaryFlangeR = model.find('p2_flange_r');
+    const beltTop = model.find('belt_top');
+    const beltBottom = model.find('belt_bottom');
+
+    /* 溝幅 → 皮带作用半径（与 createCvtPulley 相同的关系式） */
+    const slope = PULLEY_DEPTH / (PULLEY_BASE_R - PULLEY_INNER_R);
+    const makeSetGap =
+      (flangeL: THREE.Object3D, flangeR: THREE.Object3D) =>
+      (t: number): number => {
+        const clamped = Math.min(1, Math.max(0, t));
+        const gap = PULLEY_MIN_GAP + clamped * (PULLEY_MAX_GAP - PULLEY_MIN_GAP);
+        flangeL.position.z = -(gap * 0.5 + PULLEY_DEPTH * 0.5);
+        flangeR.position.z = gap * 0.5 + PULLEY_DEPTH * 0.5;
+        const radius = PULLEY_INNER_R + (BELT_WIDTH - gap) / (2 * slope);
+        return Math.min(PULLEY_BASE_R * 0.97, Math.max(PULLEY_INNER_R * 1.3, radius));
+      };
+    const primarySetGap = makeSetGap(primaryFlangeL, primaryFlangeR);
+    const secondarySetGap = makeSetGap(secondaryFlangeL, secondaryFlangeR);
+
+    /* ---------------- 効果：ATF 油流・動力の流れ（粒子） ---------------- */
+    const atfFlow = createFlow({
+      paths: [ATF_PATH],
+      color: 0xf5a524,
+      count: 12,
+      size: 0.05,
+      speed: 0.4,
+    });
+    atGroup.add(atfFlow.group);
+
     const atFlow = createFlow({
       paths: [
         [
@@ -489,61 +368,6 @@ const scene: SceneDefinition = defineScene({
       speed: 0.3,
     });
     atGroup.add(atFlow.group);
-
-    /* ================= CVT ================= */
-    const cvtGroup = new THREE.Group();
-    cvtGroup.name = 'cvt-group';
-    cvtGroup.visible = false;
-    root.add(cvtGroup);
-
-    const primary = createCvtPulley(mats, {
-      baseRadius: 0.36,
-      innerRadius: 0.03,
-      depth: 0.12,
-      minGap: 0.02,
-      maxGap: 0.12,
-      beltWidth: BELT_WIDTH,
-      name: 'primary-pulley',
-    });
-    primary.group.position.set(-PULLEY_L, AXIS_Y, 0);
-    setPartId(primary.group, 'pulley');
-    cvtGroup.add(primary.group);
-
-    const secondary = createCvtPulley(mats, {
-      baseRadius: 0.36,
-      innerRadius: 0.03,
-      depth: 0.12,
-      minGap: 0.02,
-      maxGap: 0.12,
-      beltWidth: BELT_WIDTH,
-      material: mats.aluminum,
-      name: 'secondary-pulley',
-    });
-    secondary.group.position.set(PULLEY_L, AXIS_Y, 0);
-    setPartId(secondary.group, 'pulley');
-    cvtGroup.add(secondary.group);
-
-    // ベルト（上・下の 2 本の直線部 + 両プーリでの巻き付きはプーリ側で見せる）
-    const beltTop = createBoxMesh([1, 0.026, BELT_WIDTH], mats.darkMetal, {
-      name: 'belt-top',
-    });
-    const beltBottom = createBoxMesh([1, 0.026, BELT_WIDTH], mats.darkMetal, {
-      name: 'belt-bottom',
-    });
-    setPartId(beltTop, 'cvt-belt');
-    setPartId(beltBottom, 'cvt-belt');
-    cvtGroup.add(beltTop, beltBottom);
-    // ベルトのコマ（鋼帯らしく見せる）
-    for (const bar of [beltTop, beltBottom]) {
-      for (let i = -3; i <= 3; i++) {
-        bar.add(
-          createBoxMesh([0.03, 0.035, BELT_WIDTH * 0.9], mats.steel, {
-            position: [i * 0.14, 0, 0],
-            name: 'belt-link',
-          }),
-        );
-      }
-    }
 
     /* ---------------- 仪表 / 说明板 ---------------- */
     const rpmGauge = createGauge({
@@ -632,18 +456,18 @@ const scene: SceneDefinition = defineScene({
         lockup.rotation.z = turbinePhase;
         sunGear.rotation.z = turbinePhase;
         carrier.rotation.z = carrierPhase;
-        for (const planet of planets) planet.rotation.z = planetPhase - carrierPhase;
-        atfPipe.flow?.update(elapsed, 0.5 + (rpm / 4000) * 0.8);
+        for (const planet of planets) planet.rotation.z = planetPhase;
+        atfFlow.update(elapsed, 0.5 + (rpm / 4000) * 0.8);
         atFlow.update(elapsed, 0.6);
         outGauge.update(Math.min(7000, rpm * 0.24));
       } else {
         // CVT：ratio 左端 = 主动轮槽宽（皮带半径小），右端 = 主动轮槽窄（半径大）
-        const r1 = primary.setGap(1 - ratioPct);
-        const r2 = secondary.setGap(ratioPct);
+        const r1 = primarySetGap(1 - ratioPct);
+        const r2 = secondarySetGap(ratioPct);
         primaryPhase += dt * omegaIn;
         secondaryPhase += dt * omegaIn * (r1 / r2);
-        primary.group.rotation.z = primaryPhase;
-        secondary.group.rotation.z = secondaryPhase;
+        primary.rotation.z = primaryPhase;
+        secondary.rotation.z = secondaryPhase;
 
         // 皮带直线段：两圆的外公切线
         const theta = Math.asin(
@@ -690,7 +514,7 @@ const scene: SceneDefinition = defineScene({
       root,
       update,
       dispose(): void {
-        atfPipe.flow?.dispose();
+        atfFlow.dispose();
         atFlow.dispose();
         rpmGauge.dispose();
         outGauge.dispose();

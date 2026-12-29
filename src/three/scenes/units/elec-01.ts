@@ -8,9 +8,6 @@
  */
 import * as THREE from 'three';
 import {
-  createBackWall,
-  createBoxMesh,
-  createCylinderMesh,
   createFlow,
   createGauge,
   createGlowMaterial,
@@ -18,10 +15,10 @@ import {
   createLed,
   createMaterials,
   createPlate,
-  createPlatform,
   defineScene,
   disposeMaterials,
   disposeObject,
+  loadScultaModel,
   setPartId,
   type LampHandle,
   type SceneDefinition,
@@ -29,7 +26,7 @@ import {
   type SceneParams,
   type Vec3Tuple,
 } from '../../kit';
-import { approach, clamp, createWire, setLampLevel } from './elec-a';
+import { approach, clamp, setLampLevel } from './elec-a';
 
 /* 各支路的串联电阻（示意值，只用于演示 I = V ÷ R 与亮度变化，正文未给数值） */
 const LOAD_R: Record<string, number> = { lamp: 12, led: 24, resistor: 6 };
@@ -216,224 +213,17 @@ const scene: SceneDefinition = defineScene({
     },
   ],
 
-  build(ctx): SceneInstance {
-    void ctx;
+  async build(ctx): Promise<SceneInstance> {
     const mats = createMaterials();
-    const root = new THREE.Group();
-    root.name = 'elec-01-root';
 
-    /* ---------------- 平台 / 背墙 / 回路板 ---------------- */
-    root.add(createPlatform({ width: 5.4, depth: 3.2 }));
-    root.add(
-      createBackWall({
-        width: 5.0,
-        height: 2.1,
-        thickness: 0.08,
-        position: [0, 1.15, -1.15],
-        material: mats.bench,
-      }),
-    );
-    // 回路板（x -0.75..1.72, y 0.72..2.0）
-    root.add(
-      createBoxMesh([2.47, 1.28, 0.06], mats.bench, {
-        position: [0.485, 1.36, -1.05],
-        name: 'circuit-board',
-      }),
-    );
-
-    /* ---------------- 铅蓄电池剖面 ---------------- */
-    const stand = createBoxMesh([1.3, 0.62, 0.9], mats.bench, {
-      position: [-1.45, 0.31, 0.05],
-      name: 'battery-stand',
-    });
-    root.add(stand);
-
-    const battery = new THREE.Group();
-    battery.name = 'lead-battery';
-    battery.position.set(-1.45, 0.62, 0.05);
-    root.add(battery);
-
-    const W = 1.05;
-    const H = 0.62;
-    const D = 0.66;
-    const cellW = W / 6;
-
-    // 透明外壳（剖面）与底座 / 上框
-    const shell = createBoxMesh([W, H, D], mats.cutaway, {
-      position: [0, H / 2, 0],
-      name: 'battery-shell',
-    });
-    setPartId(shell, 'battery');
-    battery.add(shell);
-    const base = createBoxMesh([W + 0.05, 0.05, D + 0.05], mats.plastic, {
-      position: [0, 0.025, 0],
-      name: 'battery-base',
-    });
-    setPartId(base, 'battery');
-    battery.add(base);
-    for (const z of [-D / 2, D / 2]) {
-      const rail = createBoxMesh([W + 0.07, 0.045, 0.05], mats.plastic, {
-        position: [0, H, z],
-        name: 'battery-rim',
-      });
-      setPartId(rail, 'battery');
-      battery.add(rail);
-    }
-    for (const x of [-W / 2, W / 2]) {
-      const rail = createBoxMesh([0.05, 0.045, D + 0.07], mats.plastic, {
-        position: [x, H, 0],
-        name: 'battery-rim',
-      });
-      setPartId(rail, 'battery');
-      battery.add(rail);
-    }
-    // 5 块隔板 → 6 个单格
-    for (let i = 1; i < 6; i++) {
-      const wall = createBoxMesh([0.022, H * 0.86, D * 0.94], mats.plastic, {
-        position: [-W / 2 + i * cellW, H * 0.43, 0],
-        name: 'cell-wall',
-      });
-      setPartId(wall, 'battery');
-      battery.add(wall);
-    }
-
-    // 电枢（极板）组：每格 4 片，正负交替
-    const plates = new THREE.Group();
-    plates.name = 'plates';
-    plates.position.set(0, H * 0.38, 0);
-    battery.add(plates);
-    for (let c = 0; c < 6; c++) {
-      const cx = -W / 2 + cellW * (c + 0.5);
-      for (let p = 0; p < 4; p++) {
-        const isPositive = p % 2 === 0;
-        plates.add(
-          createBoxMesh([0.018, H * 0.6, D * 0.56], isPositive ? mats.copper : mats.steel, {
-            position: [cx + (p - 1.5) * 0.03, 0, 0],
-            name: isPositive ? 'plate-positive' : 'plate-negative',
-          }),
-        );
-      }
-    }
-    setPartId(plates, 'plates');
-
-    // 电解液（半透明）
+    /* ---------------- 自定义材质（模型内自定义材质 key → three 材质） ---------------- */
     const electrolyteMat = createGlowMaterial(0x6fbfe0, 0.3, { opacity: 0.4, transparent: true });
     electrolyteMat.depthWrite = false;
-    const electrolyte = new THREE.Group();
-    electrolyte.name = 'electrolyte';
-    electrolyte.position.set(0, H * 0.16, 0);
-    electrolyte.add(
-      createBoxMesh([W * 0.95, H * 0.3, D * 0.86], electrolyteMat, {
-        position: [0, 0, 0],
-        name: 'electrolyte-box',
-      }),
-    );
-    battery.add(electrolyte);
-    setPartId(electrolyte, 'electrolyte');
-
-    // 端子（正极在 +x 一侧，先加入便于 followPart 取正极）
-    const makeTerminal = (x: number, isPositive: boolean): THREE.Group => {
-      const g = new THREE.Group();
-      g.name = isPositive ? 'terminal-positive' : 'terminal-negative';
-      g.position.set(x, H, 0);
-      g.add(
-        createCylinderMesh(0.075, 0.075, 0.03, mats.plastic, {
-          position: [0, 0.02, 0],
-          radialSegments: 14,
-          name: 'terminal-ring',
-        }),
-      );
-      g.add(
-        createCylinderMesh(0.045, 0.045, 0.14, mats.copper, {
-          position: [0, 0.1, 0],
-          radialSegments: 12,
-          name: 'terminal-post',
-        }),
-      );
-      g.add(
-        createCylinderMesh(0.058, 0.058, 0.035, isPositive ? mats.warning : mats.darkMetal, {
-          position: [0, 0.185, 0],
-          radialSegments: 12,
-          name: 'terminal-cap',
-        }),
-      );
-      return g;
+    const bandMats = {
+      band_violet: createGlowMaterial(0x8b5cf6, 0.15),
+      band_cyan: createGlowMaterial(0x58c4dc, 0.15),
+      band_amber: createGlowMaterial(0xf5a524, 0.15),
     };
-    const posTerm = makeTerminal(W * 0.32, true);
-    const negTerm = makeTerminal(-W * 0.32, false);
-    battery.add(posTerm);
-    battery.add(negTerm);
-    setPartId(posTerm, 'terminal');
-    setPartId(negTerm, 'terminal');
-
-    /* ---------------- 回路导线（并联 3 条支路） ---------------- */
-    const WZ = -0.985; // 回路板前表面的导线平面
-    const busL = 0.25;
-    const busR = 1.45;
-    const yLamp = 1.75;
-    const yLed = 1.35;
-    const yRes = 0.95;
-    const yRet = 0.82;
-
-    // 主回路：电池 + → 开关 → 左母线
-    root.add(
-      createWire(
-        [
-          [-1.114, 1.38, 0.05],
-          [-1.114, 1.58, -0.42],
-          [-0.95, yLamp, -0.97],
-          [-0.55, yLamp, WZ],
-        ],
-        mats.steel,
-        { radius: 0.022 },
-      ),
-    );
-    root.add(
-      createWire(
-        [
-          [-0.09, yLamp, WZ],
-          [busL, yLamp, WZ],
-        ],
-        mats.steel,
-        { radius: 0.022 },
-      ),
-    );
-    root.add(
-      createWire(
-        [
-          [busL, yLamp, WZ],
-          [busL, yRes, WZ],
-        ],
-        mats.steel,
-        { radius: 0.022 },
-      ),
-    );
-    // 右母线 + 回线：右母线 → 回线 → 电池 −
-    root.add(
-      createWire(
-        [
-          [busR, yLamp, WZ],
-          [busR, yRes, WZ],
-        ],
-        mats.steel,
-        { radius: 0.022 },
-      ),
-    );
-    root.add(
-      createWire(
-        [
-          [busR, yRes, WZ],
-          [busR, yRet, WZ],
-          [-1.0, yRet, WZ],
-          [-1.72, yRet, -0.95],
-          [-1.786, 1.2, -0.42],
-          [-1.786, 1.38, 0.05],
-        ],
-        mats.steel,
-        { radius: 0.022, tubularSegments: 48 },
-      ),
-    );
-
     // 支路导线材质（各自独立，未接入的支路变暗）
     const branchMats: Record<string, THREE.MeshStandardMaterial> = {
       lamp: mats.steel.clone(),
@@ -444,68 +234,35 @@ const scene: SceneDefinition = defineScene({
     branchMats.led.name = 'wire-led';
     branchMats.resistor.name = 'wire-resistor';
 
-    // ランプ支路
-    root.add(createWire([[busL, yLamp, WZ], [0.58, yLamp, WZ]], branchMats.lamp, { radius: 0.02 }));
-    root.add(createWire([[1.22, yLamp, WZ], [busR, yLamp, WZ]], branchMats.lamp, { radius: 0.02 }));
-    // LED＋抵抗支路
-    root.add(createWire([[busL, yLed, WZ], [0.77, yLed, WZ]], branchMats.led, { radius: 0.02 }));
-    root.add(createWire([[0.93, yLed, WZ], [1.12, yLed, WZ]], branchMats.led, { radius: 0.02 }));
-    root.add(createWire([[1.3, yLed, WZ], [busR, yLed, WZ]], branchMats.led, { radius: 0.02 }));
-    // 抵抗支路
-    root.add(createWire([[busL, yRes, WZ], [0.66, yRes, WZ]], branchMats.resistor, { radius: 0.02 }));
-    root.add(createWire([[1.24, yRes, WZ], [busR, yRes, WZ]], branchMats.resistor, { radius: 0.02 }));
+    /* ---------------- Sculta 模型：工位 + 电池剖面 + 回路板 + 配线 + 支路负载 ---------------- */
+    const model = await loadScultaModel('elec-01', {
+      mats,
+      rootName: 'elec-01-root',
+      materials: {
+        electrolyte: electrolyteMat,
+        wire_lamp: branchMats.lamp,
+        wire_led: branchMats.led,
+        wire_resistor: branchMats.resistor,
+        ...bandMats,
+      },
+      bindings: {
+        battery: 'battery',
+        plates: 'plates',
+        electrolyte: 'electrolyte',
+        terminal: 'terminal',
+        terminal_neg: 'terminal',
+        switch: 'switch',
+        switch_lever: { pivot: [-0.495, 1.75, -0.86], noPartId: true },
+        lamp: 'lamp',
+        led: 'led',
+        resistor: 'resistor',
+      },
+      hotspots: ctx.hotspots,
+    });
+    const root = model.root;
+    const lever = model.find('switch_lever');
 
-    /* ---------------- 开关（杠杆可摆动） ---------------- */
-    const switchGroup = new THREE.Group();
-    switchGroup.name = 'switch';
-    switchGroup.position.set(-0.32, yLamp, -0.96);
-    switchGroup.add(
-      createBoxMesh([0.36, 0.15, 0.07], mats.plastic, { position: [0, 0, 0], name: 'switch-base' }),
-    );
-    for (const x of [-0.175, 0.175]) {
-      switchGroup.add(
-        createCylinderMesh(0.032, 0.032, 0.1, mats.copper, {
-          position: [x, 0, 0.06],
-          rotation: [Math.PI / 2, 0, 0],
-          radialSegments: 10,
-          name: 'switch-post',
-        }),
-      );
-    }
-    const lever = new THREE.Group();
-    lever.name = 'switch-lever';
-    lever.position.set(-0.175, 0, 0.1);
-    lever.add(
-      createBoxMesh([0.37, 0.055, 0.05], mats.chrome, {
-        position: [0.185, 0, 0],
-        name: 'lever-bar',
-      }),
-    );
-    lever.add(
-      createCylinderMesh(0.04, 0.04, 0.06, mats.warning, {
-        position: [0.37, 0.03, 0.02],
-        rotation: [Math.PI / 2, 0, 0],
-        radialSegments: 10,
-        name: 'lever-knob',
-      }),
-    );
-    switchGroup.add(lever);
-    root.add(switchGroup);
-    setPartId(switchGroup, 'switch');
-
-    /* ---------------- 支路负载 ---------------- */
-    // ランプ
-    const lampGroup = new THREE.Group();
-    lampGroup.name = 'lamp';
-    lampGroup.position.set(0.9, yLamp, -0.94);
-    lampGroup.add(
-      createCylinderMesh(0.075, 0.075, 0.09, mats.steelDark, {
-        position: [0, 0, -0.04],
-        rotation: [Math.PI / 2, 0, 0],
-        radialSegments: 14,
-        name: 'lamp-socket',
-      }),
-    );
+    /* ---------------- 灯泡 / LED（动态发光，保留在 three.js） ---------------- */
     const lampHandle: LampHandle = createLamp({
       color: 0xffe28a,
       radius: 0.09,
@@ -513,23 +270,10 @@ const scene: SceneDefinition = defineScene({
       intensity: 1.9,
       name: 'lamp-bulb',
     });
-    lampHandle.group.position.set(0, 0, 0.03);
-    lampGroup.add(lampHandle.group);
-    root.add(lampGroup);
-    setPartId(lampGroup, 'lamp');
+    lampHandle.group.position.set(0.9, 1.75, -0.91);
+    setPartId(lampHandle.group, 'lamp');
+    root.add(lampHandle.group);
 
-    // LED＋小抵抗
-    const ledGroup = new THREE.Group();
-    ledGroup.name = 'led-branch';
-    ledGroup.position.set(0.95, yLed, -0.95);
-    ledGroup.add(
-      createCylinderMesh(0.055, 0.055, 0.07, mats.plastic, {
-        position: [-0.1, 0, -0.02],
-        rotation: [Math.PI / 2, 0, 0],
-        radialSegments: 12,
-        name: 'led-base',
-      }),
-    );
     const ledHandle: LampHandle = createLed({
       color: 0x4ade80,
       radius: 0.05,
@@ -537,58 +281,11 @@ const scene: SceneDefinition = defineScene({
       intensity: 1.8,
       name: 'led',
     });
-    ledHandle.group.position.set(-0.1, 0, 0.03);
-    ledGroup.add(ledHandle.group);
-    // 小抵抗（LED 支路）
-    ledGroup.add(
-      createCylinderMesh(0.035, 0.035, 0.2, mats.castIron, {
-        position: [0.25, 0, 0],
-        rotation: [0, 0, Math.PI / 2],
-        radialSegments: 10,
-        name: 'led-resistor-body',
-      }),
-    );
-    ledGroup.add(
-      createCylinderMesh(0.038, 0.038, 0.03, mats.warning, {
-        position: [0.22, 0, 0],
-        rotation: [0, 0, Math.PI / 2],
-        radialSegments: 10,
-        name: 'led-resistor-band',
-      }),
-    );
-    root.add(ledGroup);
-    setPartId(ledGroup, 'led');
+    ledHandle.group.position.set(0.85, 1.35, -0.92);
+    setPartId(ledHandle.group, 'led');
+    root.add(ledHandle.group);
 
-    // 主抵抗
-    const resistorGroup = new THREE.Group();
-    resistorGroup.name = 'resistor-branch';
-    resistorGroup.position.set(0.95, yRes, -0.95);
-    resistorGroup.add(
-      createCylinderMesh(0.062, 0.062, 0.46, mats.castIron, {
-        position: [0, 0, 0],
-        rotation: [0, 0, Math.PI / 2],
-        radialSegments: 14,
-        name: 'resistor-body',
-      }),
-    );
-    for (const [bx, c] of [
-      [-0.12, 0x8b5cf6],
-      [0, 0x58c4dc],
-      [0.12, 0xf5a524],
-    ] as [number, number][]) {
-      resistorGroup.add(
-        createCylinderMesh(0.066, 0.066, 0.035, createGlowMaterial(c, 0.15), {
-          position: [bx, 0, 0],
-          rotation: [0, 0, Math.PI / 2],
-          radialSegments: 14,
-          name: 'resistor-band',
-        }),
-      );
-    }
-    root.add(resistorGroup);
-    setPartId(resistorGroup, 'resistor');
-
-    /* ---------------- 電流計 + 説明板 ---------------- */
+    /* ---------------- 電流計 + 説明板（CanvasTexture，动态读数） ---------------- */
     const gauge = createGauge({
       title: '電流',
       unit: 'A',
@@ -615,7 +312,14 @@ const scene: SceneDefinition = defineScene({
     });
     root.add(plate.group);
 
-    /* ---------------- 电子流（每支路一条闭合回路） ---------------- */
+    /* ---------------- 电子流（每支路一条闭合回路，Points 粒子） ---------------- */
+    const WZ = -0.985; // 回路板前表面的导线平面
+    const busL = 0.25;
+    const busR = 1.45;
+    const yLamp = 1.75;
+    const yLed = 1.35;
+    const yRes = 0.95;
+    const yRet = 0.82;
     const loopBase: Vec3Tuple[] = [
       [-1.114, 1.38, 0.05],
       [-1.114, 1.58, -0.42],
@@ -742,6 +446,9 @@ const scene: SceneDefinition = defineScene({
         gauge.dispose();
         plate.dispose();
         disposeMaterials(mats);
+        for (const mat of [electrolyteMat, ...Object.values(bandMats), ...Object.values(branchMats)]) {
+          mat.dispose();
+        }
         disposeObject(root);
       },
     };

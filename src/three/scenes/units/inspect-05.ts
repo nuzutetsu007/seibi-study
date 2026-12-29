@@ -5,24 +5,29 @@
  */
 import * as THREE from 'three';
 import {
-  createBackWall,
-  createContainer,
   createLamp,
   createMaterials,
   createPlate,
-  createPlatform,
   createSphereMesh,
-  createWheel,
   defineScene,
   disposeMaterials,
   disposeObject,
-  setPartId,
+  loadScultaModel,
+  type SceneBuildContext,
   type SceneDefinition,
   type SceneInstance,
   type SceneParams,
 } from '../../kit';
-import { createExtinguisher, createFloorJack, createStand, createWheelChock } from './inspect-b/common';
-import { createCar, createLift, createToolsBench, createWorker } from './inspect-b/practicalProps';
+
+/** 作業者 yaw（模型内已烘焙）：面向 +z 侧、略向左 */
+const WORKER_YAW = Math.PI + 0.25;
+/** 指差呼称手臂的枢轴（root 坐标，与模型一致） */
+const ARM_PIVOT: [number, number, number] = [-1.6116, 1.13, 1.6668];
+/** 举升机锁止杆枢轴（root 坐标） */
+const LOCK_PIVOT: [number, number, number] = [2.25, 1.0, 0.95];
+/** 举升机锁止杆「锁定 / 拉出」的 z 位置 */
+const LOCK_Z_LOCKED = 0.95;
+const LOCK_Z_OPEN = 1.26;
 
 type ScenarioKey = 'ppe' | 'shisa' | 'jack' | 'lift' | 'fire';
 
@@ -221,86 +226,72 @@ const scene: SceneDefinition = defineScene({
     },
   ],
 
-  build(): SceneInstance {
+  async build(ctx: SceneBuildContext): Promise<SceneInstance> {
     const mats = createMaterials();
-    const root = new THREE.Group();
-    root.name = 'inspect-05-root';
+    /* 场景专用材质（与 models/scenes/inspect-05.sculta 的材质名对应） */
+    const wallMat = new THREE.MeshStandardMaterial({ color: 0x1a222d, metalness: 0.1, roughness: 0.9 });
+    const fuelShellMat = new THREE.MeshStandardMaterial({ color: 0xb3261e, metalness: 0.25, roughness: 0.55 });
+    const extRedMat = new THREE.MeshStandardMaterial({ color: 0xb3261e, metalness: 0.25, roughness: 0.5 });
+    const workerMats = {
+      worker_skin: new THREE.MeshStandardMaterial({ color: 0xd9a066, metalness: 0.05, roughness: 0.8 }),
+      worker_jacket: new THREE.MeshStandardMaterial({ color: 0x2f6f8f, metalness: 0.1, roughness: 0.6 }),
+      worker_pants: new THREE.MeshStandardMaterial({ color: 0x27303a, metalness: 0.1, roughness: 0.75 }),
+      worker_helmet: new THREE.MeshStandardMaterial({ color: 0xf5c542, metalness: 0.15, roughness: 0.45 }),
+      worker_lens: new THREE.MeshStandardMaterial({
+        color: 0x58c4dc,
+        metalness: 0.3,
+        roughness: 0.1,
+        transparent: true,
+        opacity: 0.8,
+      }),
+    };
 
-    /* ---------------- 地面 / 背墙 ---------------- */
-    root.add(createPlatform({ width: 8.6, depth: 5.6, material: mats.floor }));
-    root.add(createBackWall({ width: 8.6, height: 3.1, position: [0, 1.55, -2.75] }));
-
-    /* ---------------- リフト + 車両 ---------------- */
-    const lift = createLift(mats);
-    lift.group.position.set(0.8, 0, 0);
-    setPartId(lift.group, 'lift');
-    root.add(lift.group);
-
-    const car = createCar(mats);
-    car.position.set(0.8, 1.35, 0); // 举升机跑道台面 y = 1.35
-    setPartId(car, 'car');
-    root.add(car);
-
-    /* ---------------- ジャッキ作業区（轮胎 + 轮挡 + 千斤顶 + 马凳） ---------------- */
-    const tire = createWheel({
-      radius: 0.36,
-      width: 0.24,
-      tireMaterial: mats.rubber,
-      rimMaterial: mats.aluminum,
-      hubMaterial: mats.steelDark,
+    /* ---------------- Sculta 模型：地面 + 举升机 + 车辆 + 千斤顶作业区 + 作業者 + 工具台 + 燃料罐 ---------------- */
+    const model = await loadScultaModel('inspect-05', {
+      mats,
+      rootName: 'inspect-05-root',
+      materials: {
+        practical_wall: wallMat,
+        fuel_shell: fuelShellMat,
+        extinguisher_red: extRedMat,
+        ...workerMats,
+      },
+      autoBindHotspots: false,
+      bindings: {
+        lift: 'lift',
+        lift_lock: { noPartId: true, pivot: LOCK_PIVOT },
+        car: 'car',
+        wheel_chock_a: 'chock',
+        wheel_chock_b: 'chock',
+        floor_jack: 'jack',
+        jack_stand: 'stand',
+        worker: 'ppe',
+        worker_goggles: { noPartId: true },
+        pointing_arm: { partId: 'shisa', pivot: ARM_PIVOT },
+        tools_bench: 'tools',
+        fuel_can: 'fire',
+      },
+      hotspots: ctx.hotspots,
     });
-    tire.position.set(-3.0, 0.36, 0.6);
-    root.add(tire);
+    const root = model.root;
 
-    const chockA = createWheelChock(mats);
-    chockA.position.set(-3.45, 0, 0.6);
-    setPartId(chockA, 'chock');
-    root.add(chockA);
+    const chockA = model.find('wheel_chock_a');
+    const chockB = model.find('wheel_chock_b');
+    const stand = model.find('jack_stand');
+    const lockBar = model.find('lift_lock');
+    const goggles = model.find('worker_goggles');
+    const pointingArm = model.find('pointing_arm');
 
-    const chockB = createWheelChock(mats);
-    chockB.position.set(-2.55, 0, 0.6);
-    chockB.rotation.y = Math.PI;
-    setPartId(chockB, 'chock');
-    root.add(chockB);
+    /* 指差呼称：手臂绕「作業者 yaw 后的局部 X 轴」摆动（等价于原 rotation.x） */
+    const armAxis = new THREE.Vector3(Math.cos(WORKER_YAW), 0, -Math.sin(WORKER_YAW)).normalize();
 
-    const jack = createFloorJack(mats);
-    jack.position.set(-2.05, 0, 0.75);
-    setPartId(jack, 'jack');
-    root.add(jack);
+    /* ---------------- リフト锁止指示灯（动态发光灯泡） ---------------- */
+    const lockGreen = createLamp({ color: 0x4ade80, radius: 0.05, on: true, position: [2.25, 1.46, 0.95] });
+    root.add(lockGreen.group);
+    const lockRed = createLamp({ color: 0xff4d4d, radius: 0.05, on: false, position: [2.25, 1.46, 1.1] });
+    root.add(lockRed.group);
 
-    const stand = createStand(mats);
-    stand.position.set(-1.4, 0, 0.4);
-    setPartId(stand, 'stand');
-    root.add(stand);
-
-    /* ---------------- 作業者（保護具・指差呼称） ---------------- */
-    const worker = createWorker(mats);
-    worker.group.position.set(-1.35, 0, 1.6);
-    worker.group.rotation.y = Math.PI + 0.25;
-    setPartId(worker.group, 'ppe');
-    setPartId(worker.arm, 'shisa'); // 手臂子树覆盖为 shisa
-    root.add(worker.group);
-
-    /* ---------------- 工具台（工具 + 蓄电池） ---------------- */
-    const tools = createToolsBench(mats);
-    tools.position.set(3.05, 0, 1.05);
-    setPartId(tools, 'tools');
-    root.add(tools);
-
-    /* ---------------- 燃料罐（火気厳禁） + 火焰（不適切示例） ---------------- */
-    const fuelShell = new THREE.MeshStandardMaterial({ color: 0xb3261e, metalness: 0.25, roughness: 0.55 });
-    const fuelCan = createContainer({
-      shape: 'drum',
-      radius: 0.17,
-      height: 0.46,
-      shellMaterial: fuelShell,
-      liquidColor: 0xe0b64a,
-      level: 0.75,
-    });
-    fuelCan.group.position.set(3.9, 0, 1.85);
-    setPartId(fuelCan.group, 'fire');
-    root.add(fuelCan.group);
-
+    /* ---------------- 火気（不適切示例：火焰，动态缩放） ---------------- */
     const flame = new THREE.Group();
     flame.name = 'flame';
     flame.position.set(3.62, 0.72, 1.72);
@@ -309,18 +300,7 @@ const scene: SceneDefinition = defineScene({
     flame.visible = false;
     root.add(flame);
 
-    /* ---------------- 灭火器 ---------------- */
-    const extinguisher = createExtinguisher(mats);
-    extinguisher.position.set(-0.8, 0, -2.1);
-    root.add(extinguisher);
-
-    /* ---------------- リフト锁止指示灯 ---------------- */
-    const lockGreen = createLamp({ color: 0x4ade80, radius: 0.05, on: true, position: [2.25, 1.46, 0.95] });
-    root.add(lockGreen.group);
-    const lockRed = createLamp({ color: 0xff4d4d, radius: 0.05, on: false, position: [2.25, 1.46, 1.1] });
-    root.add(lockRed.group);
-
-    /* ---------------- 说明板：試験形式 + 判定 ---------------- */
+    /* ---------------- 说明板：試験形式 + 判定（CanvasTexture，动态） ---------------- */
     const guidePlate = createPlate({
       title: '実技試験（判断等試験）',
       lines: [
@@ -350,6 +330,7 @@ const scene: SceneDefinition = defineScene({
 
     /* ---------------- 帧更新：只读 params / elapsed ---------------- */
     let lastJudgeKey = '';
+    let armAngle = 0.15;
 
     const update = (dt: number, _elapsed: number, params: SceneParams): void => {
       const rawScenario = String(params.scenario ?? 'ppe');
@@ -357,12 +338,13 @@ const scene: SceneDefinition = defineScene({
       const safe = params.safe !== false;
 
       // 保護メガネ：保護具场面的不適切示例 → 未戴护目镜
-      worker.goggles.visible = !(scenario === 'ppe' && !safe);
+      goggles.visible = !(scenario === 'ppe' && !safe);
 
       // 指差呼称：仅指差呼称场面的適切示例时伸出手臂
       const targetArm = scenario === 'shisa' && safe ? -1.35 : 0.15;
       const k = dt > 0 ? Math.min(1, dt * 6) : 1;
-      worker.arm.rotation.x += (targetArm - worker.arm.rotation.x) * k;
+      armAngle += (targetArm - armAngle) * k;
+      pointingArm.quaternion.setFromAxisAngle(armAxis, armAngle);
 
       // ジャッキ：不適切示例去掉轮挡与马凳
       const jackSafe = !(scenario === 'jack' && !safe);
@@ -372,7 +354,7 @@ const scene: SceneDefinition = defineScene({
 
       // リフトのロック：未锁时锁止杆拉出、红灯亮
       const liftLocked = !(scenario === 'lift' && !safe);
-      lift.lockBar.position.z = liftLocked ? 0.95 : 1.26;
+      lockBar.position.z = liftLocked ? LOCK_Z_LOCKED : LOCK_Z_OPEN;
       lockGreen.setOn(liftLocked);
       lockRed.setOn(!liftLocked);
 

@@ -1,0 +1,139 @@
+# engine-04 冷却装置（ウォータ・ジャケットとラジエータ）（Sculta-Pipe）
+# 座標規約：sculta x = three.x, sculta y = -three.z, sculta z = three.y（単位：メートル）
+# 材質名 hot_pipe / cold_pipe / jacket_fluid は three.js 側で発光流体マテリアルに差し替える。
+
+def steel(p) = p | mat("steel", color=(0.604, 0.651, 0.698), metallic=0.85, roughness=0.35)
+def steel_dark(p) = p | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+def aluminum(p) = p | mat("aluminum", color=(0.761, 0.792, 0.827), metallic=0.9, roughness=0.28)
+def chrome(p) = p | mat("chrome", color=(0.875, 0.902, 0.933), metallic=0.95, roughness=0.15)
+def copper(p) = p | mat("copper", color=(0.753, 0.478, 0.227), metallic=0.9, roughness=0.35)
+def plastic(p) = p | mat("plastic", color=(0.165, 0.188, 0.22), metallic=0.15, roughness=0.7)
+def rubber(p) = p | mat("rubber", color=(0.106, 0.122, 0.149), metallic=0.0, roughness=0.95)
+def glass_mat(p) = p | mat("glass", color=(0.561, 0.831, 0.910), metallic=0.1, roughness=0.08, alpha=0.18)
+def warning(p) = p | mat("warning", color=(1.0, 0.302, 0.302), metallic=0.1, roughness=0.25, emissive=(1.0, 0.302, 0.302), emissive_strength=1.5)
+def hot_pipe(p) = p | mat("hot_pipe", color=(0.310, 0.702, 0.910), metallic=0.1, roughness=0.3, emissive=(0.310, 0.702, 0.910), emissive_strength=0.5, alpha=0.92)
+def cold_pipe(p) = p | mat("cold_pipe", color=(0.310, 0.702, 0.910), metallic=0.1, roughness=0.3, emissive=(0.310, 0.702, 0.910), emissive_strength=0.5, alpha=0.92)
+def jacket_fluid(p) = p | mat("jacket_fluid", color=(0.310, 0.702, 0.910), metallic=0.1, roughness=0.3, emissive=(0.310, 0.702, 0.910), emissive_strength=0.45, alpha=0.34)
+
+# ---------------- エンジン本体（断面） ----------------
+shell_block_back = steel_dark(box(1.72, 0.1, 1.5, at=(-1.1, 0.5, 1.45)))
+shell_block_l = steel_dark(box(0.1, 1.02, 1.5, at=(-1.97, 0, 1.45)))
+shell_block_r = steel_dark(box(0.1, 1.02, 1.5, at=(-0.23, 0, 1.45)))
+shell_block_bottom = steel_dark(box(1.72, 1.02, 0.08, at=(-1.1, 0, 0.72)))
+shell_head_back = steel_dark(box(1.72, 0.1, 0.46, at=(-1.1, 0.5, 2.43)))
+shell_head_l = steel_dark(box(0.1, 1.02, 0.46, at=(-1.97, 0, 2.43)))
+shell_head_r = steel_dark(box(0.1, 1.02, 0.46, at=(-0.23, 0, 2.43)))
+shell_head_top = steel_dark(box(1.72, 0.34, 0.08, at=(-1.1, 0.34, 2.7)))
+shell_liners = steel_dark(pipe(0.21, 0.19, 0.85, segs=18, at=[(-1.6, 0, 1.42), (-1.1, 0, 1.42), (-0.6, 0, 1.42)]))
+group("engine_shell", [
+    "shell_block_back", "shell_block_l", "shell_block_r", "shell_block_bottom",
+    "shell_head_back", "shell_head_l", "shell_head_r", "shell_head_top", "shell_liners"
+  ])
+
+# ---------------- ウォータ・ジャケット ----------------
+jacket_cylinders = jacket_fluid(cyl(0.29, 1.0, segs=22, at=[(-1.6, 0, 1.42), (-1.1, 0, 1.42), (-0.6, 0, 1.42)]))
+jacket_head = jacket_fluid(box(1.5, 0.84, 0.3, at=(-1.1, 0, 2.38)))
+group("water_jacket", ["jacket_cylinders", "jacket_head"])
+
+# ---------------- ウォータ・ポンプ ----------------
+pump_housing = steel_dark(cyl(0.25, 0.2, segs=26, axis=y, at=(-1.85, -0.45, 0.95)))
+pump_window = glass_mat(cyl(0.21, 0.012, segs=26, axis=y, at=(-1.85, -0.555, 0.95)))
+pump_rim = chrome(pipe(0.26, 0.21, 0.05, segs=24, axis=y, at=(-1.85, -0.55, 0.95)))
+imp_hub = steel_dark(cyl(0.05, 0.07, segs=12, axis=y, at=(-1.85, -0.545, 0.95)))
+imp_blade_0 = chrome(box(0.045, 0.028, 0.19) | move(0, 0, 0.125) | rot(0, 0, 0) | move(-1.85, -0.545, 0.95))
+imp_blade_1 = chrome(box(0.045, 0.028, 0.19) | move(0, 0, 0.125) | rot(0, -60, 0) | move(-1.85, -0.545, 0.95))
+imp_blade_2 = chrome(box(0.045, 0.028, 0.19) | move(0, 0, 0.125) | rot(0, -120, 0) | move(-1.85, -0.545, 0.95))
+imp_blade_3 = chrome(box(0.045, 0.028, 0.19) | move(0, 0, 0.125) | rot(0, -180, 0) | move(-1.85, -0.545, 0.95))
+imp_blade_4 = chrome(box(0.045, 0.028, 0.19) | move(0, 0, 0.125) | rot(0, -240, 0) | move(-1.85, -0.545, 0.95))
+imp_blade_5 = chrome(box(0.045, 0.028, 0.19) | move(0, 0, 0.125) | rot(0, -300, 0) | move(-1.85, -0.545, 0.95))
+group("water_pump/pump_impeller", ["imp_hub", "imp_blade_0", "imp_blade_1", "imp_blade_2", "imp_blade_3", "imp_blade_4", "imp_blade_5"])
+pulley_disc = steel_dark(cyl(0.27, 0.085, segs=24, axis=y, at=(-1.85, -0.32, 0.95)))
+pulley_key = chrome(box(0.05, 0.12, 0.24, at=(-1.85, -0.32, 1.02)))
+group("water_pump/pump_pulley", ["pulley_disc", "pulley_key"])
+pump_outlet = hot_pipe(tube([(-1.7700, -0.4800, 1.1700), (-1.7475, -0.4208, 1.2324), (-1.7220, -0.3638, 1.2956), (-1.6888, -0.3102, 1.3583), (-1.6535, -0.2583, 1.4212), (-1.6237, -0.2080, 1.4882), (-1.6083, -0.1622, 1.5626), (-1.6038, -0.1209, 1.6412), (-1.6000, -0.0800, 1.7200)], r=0.07, segs=8))
+group("water_pump", ["pump_housing", "pump_window", "pump_rim", "pump_outlet"])
+
+# ---------------- クランク・プーリ ----------------
+cpulley_disc = steel_dark(cyl(0.22, 0.09, segs=22, axis=y, at=(-1.2, -0.32, 0.5)))
+cpulley_key = chrome(box(0.05, 0.13, 0.2, at=(-1.2, -0.32, 0.56)))
+group("crank_pulley", ["cpulley_disc", "cpulley_key"])
+
+# ---------------- サーモスタット ----------------
+thermo_housing = glass_mat(cyl(0.18, 0.34, segs=22, axis=x, at=(-0.1, -0.15, 2.24)))
+thermo_seat = chrome(pipe(0.155, 0.115, 0.04, segs=18, axis=x, at=(-0.24, -0.15, 2.24)))
+valve_disc = chrome(cyl(0.128, 0.035, segs=20, axis=x, at=(-0.23, -0.15, 2.24)))
+valve_stem = steel_dark(cyl(0.02, 0.16, segs=10, axis=x, at=(-0.12, -0.15, 2.24)))
+group("thermostat/thermo_valve", ["valve_disc", "valve_stem"])
+thermo_wax = copper(cyl(0.06, 0.14, segs=16, axis=x, at=(-0.01, -0.15, 2.24)))
+thermo_spring = chrome(tube([
+    (-0.22 + 0.2 * i / 30, -0.15 - 0.11 * sin(2 * pi * 5 * i / 30), 2.24 + 0.11 * cos(2 * pi * 5 * i / 30))
+    for i in range(31)
+  ], r=0.014, segs=6))
+thermo_inlet = hot_pipe(tube([(-0.4000, -0.0500, 2.2500), (-0.3750, -0.0650, 2.2474), (-0.3501, -0.0800, 2.2447), (-0.3251, -0.0949, 2.2421), (-0.3001, -0.1099, 2.2400), (-0.2751, -0.1250, 2.2393), (-0.2500, -0.1400, 2.2400)], r=0.085, segs=8))
+group("thermostat", ["thermo_inlet", "thermo_housing", "thermo_seat", "thermo_wax", "thermo_spring"])
+
+# ---------------- ラジエータ ----------------
+rad_header_top = aluminum(box(1.2, 0.22, 0.2, at=(1.05, -0.95, 2.42)))
+rad_header_bot = aluminum(box(1.2, 0.22, 0.2, at=(1.05, -0.95, 0.86)))
+rad_tubes = cold_pipe(cyl(0.035, 1.36, segs=12, at=[
+    (0.57, -0.95, 1.64), (0.73, -0.95, 1.64), (0.89, -0.95, 1.64), (1.05, -0.95, 1.64),
+    (1.21, -0.95, 1.64), (1.37, -0.95, 1.64), (1.53, -0.95, 1.64)
+  ]))
+rad_fins = steel(box(1.1, 0.12, 0.02, at=[
+    (1.05, -0.94, 1.0), (1.05, -0.94, 1.15), (1.05, -0.94, 1.3), (1.05, -0.94, 1.45),
+    (1.05, -0.94, 1.6), (1.05, -0.94, 1.75), (1.05, -0.94, 1.9), (1.05, -0.94, 2.05),
+    (1.05, -0.94, 2.2)
+  ]))
+rad_tank_l = steel_dark(box(0.05, 0.2, 1.68, at=(0.47, -0.95, 1.64)))
+rad_tank_r = steel_dark(box(0.05, 0.2, 1.68, at=(1.63, -0.95, 1.64)))
+group("radiator", ["rad_header_top", "rad_header_bot", "rad_tubes", "rad_fins", "rad_tank_l", "rad_tank_r"])
+
+# ---------------- 電動ファン ----------------
+fan_ring = plastic(pipe(0.51, 0.41, 0.1, segs=28, axis=y, at=(1.05, -1.24, 1.58)))
+fan_strut_h = steel_dark(box(0.88, 0.03, 0.06, at=(1.05, -1.24, 1.58)))
+fan_strut_v = steel_dark(box(0.06, 0.03, 0.88, at=(1.05, -1.24, 1.58)))
+fan_hub = steel_dark(cyl(0.11, 0.18, segs=18, axis=y, at=(1.05, -1.17, 1.58)))
+fan_cap = chrome(cyl(0.07, 0.09, segs=14, axis=y, at=(1.05, -1.26, 1.58)))
+fan_blade_0 = aluminum(box(0.13, 0.024, 0.32) | move(0, 0, 0.25) | rot(0, 0, 0) | rot(20.05, 0, 0) | move(1.05, -1.26, 1.58))
+fan_blade_1 = aluminum(box(0.13, 0.024, 0.32) | move(0, 0, 0.25) | rot(0, -72, 0) | rot(20.05, 0, 0) | move(1.05, -1.26, 1.58))
+fan_blade_2 = aluminum(box(0.13, 0.024, 0.32) | move(0, 0, 0.25) | rot(0, -144, 0) | rot(20.05, 0, 0) | move(1.05, -1.26, 1.58))
+fan_blade_3 = aluminum(box(0.13, 0.024, 0.32) | move(0, 0, 0.25) | rot(0, -216, 0) | rot(20.05, 0, 0) | move(1.05, -1.26, 1.58))
+fan_blade_4 = aluminum(box(0.13, 0.024, 0.32) | move(0, 0, 0.25) | rot(0, -288, 0) | rot(20.05, 0, 0) | move(1.05, -1.26, 1.58))
+group("cooling_fan/fan_blades", ["fan_blade_0", "fan_blade_1", "fan_blade_2", "fan_blade_3", "fan_blade_4"])
+group("cooling_fan", ["fan_ring", "fan_strut_h", "fan_strut_v", "fan_hub", "fan_cap"])
+fan_fail_ring = warning(pipe(0.59, 0.53, 0.06, segs=28, axis=y, at=(1.05, -1.30, 1.58)))
+
+# ---------------- ラジエータ・キャップ ----------------
+cap_shell_body = steel_dark(cyl(0.15, 0.14, segs=22, at=(1.05, -0.95, 2.59)))
+cap_shell_handle = chrome(box(0.32, 0.12, 0.05, at=(1.05, -0.95, 2.68)))
+group("radiator_cap/cap_shell", ["cap_shell_body", "cap_shell_handle"])
+cap_inner_glass = glass_mat(cyl(0.13, 0.2, segs=20, at=(1.05, -0.95, 2.58)))
+cap_inner_top = chrome(cyl(0.13, 0.04, segs=20, at=(1.05, -0.95, 2.69)))
+cap_inner_handle = chrome(box(0.3, 0.11, 0.05, at=(1.05, -0.95, 2.73)))
+cap_inner_spring = chrome(tube([
+    (1.05 + 0.085 * cos(2 * pi * 4 * i / 24), -0.95 + 0.085 * sin(2 * pi * 4 * i / 24), 2.54 + 0.14 * i / 24)
+    for i in range(25)
+  ], r=0.012, segs=6))
+cap_inner_plate = chrome(cyl(0.105, 0.025, segs=20, at=(1.05, -0.95, 2.51)))
+cap_inner_oring = rubber(pipe(0.116, 0.084, 0.032, segs=16, at=(1.05, -0.95, 2.49)))
+group("radiator_cap/cap_inner", [
+    "cap_inner_glass", "cap_inner_top", "cap_inner_handle", "cap_inner_spring",
+    "cap_inner_plate", "cap_inner_oring"
+  ])
+
+# ---------------- リザーブ・タンク ----------------
+reserve_tank_shell = glass_mat(cyl(0.13, 0.44, segs=20, at=(1.86, -0.9, 1.1)))
+reserve_fluid = cold_pipe(cyl(0.1, 1, segs=16, at=(1.86, -0.9, 1.39)))
+reserve_cap = plastic(cyl(0.11, 0.06, segs=16, at=(1.86, -0.9, 1.35)))
+reserve_bracket = steel_dark(box(0.22, 0.08, 0.04, at=(1.72, -0.94, 1.12)))
+group("reserve_tank", ["reserve_tank_shell", "reserve_fluid", "reserve_cap", "reserve_bracket"])
+
+# ---------------- 計器パネル（左：水温計）の背板 / 支持アーム ----------------
+gauge_plate = plastic(box(1.06, 0.06, 0.68) | rot(0, 0, 20.05) | move(-2.5689, -0.5683, 1.92))
+gauge_arm = steel_dark(box(0.72, 0.05, 0.05) | rot(0, 0, 20.05) | move(-2.22, -0.45, 1.64))
+
+# ---------------- ホース / ベルト（経路スイープ） ----------------
+belt = rubber(tube([(-1.8500, -0.3200, 1.2500), (-1.6699, -0.3200, 1.1929), (-1.5106, -0.3200, 1.0726), (-1.3532, -0.3200, 0.9498), (-1.1971, -0.3200, 0.8255), (-1.0458, -0.3200, 0.6955), (-0.9573, -0.3200, 0.5206), (-1.0765, -0.3200, 0.3657), (-1.2351, -0.3200, 0.2498), (-1.4116, -0.3200, 0.3370), (-1.5758, -0.3200, 0.4506), (-1.7385, -0.3200, 0.5665), (-1.8965, -0.3200, 0.6879), (-2.0477, -0.3200, 0.8183), (-2.1396, -0.3200, 0.9781), (-2.0050, -0.3200, 1.1247), (-1.8500, -0.3200, 1.2500)], r=0.03, segs=8))
+upper_hose = hot_pipe(tube([(0.0500, -0.1700, 2.2600), (0.1177, -0.2377, 2.3412), (0.1873, -0.3073, 2.4192), (0.2614, -0.3821, 2.4875), (0.3357, -0.4590, 2.5532), (0.4133, -0.5377, 2.6129), (0.4978, -0.6180, 2.6591), (0.5903, -0.6991, 2.6838), (0.6865, -0.7792, 2.6925), (0.7856, -0.8559, 2.6867), (0.8856, -0.9155, 2.6454), (0.9675, -0.9367, 2.5532), (1.0500, -0.9500, 2.4600)], r=0.075, segs=8))
+lower_hose = cold_pipe(tube([(1.0500, -0.9500, 0.8200), (0.8701, -0.9167, 0.7060), (0.6695, -0.8624, 0.6493), (0.4648, -0.8012, 0.6182), (0.2562, -0.7507, 0.5957), (0.0449, -0.7104, 0.5766), (-0.1676, -0.6747, 0.5629), (-0.3811, -0.6426, 0.5595), (-0.5946, -0.6152, 0.5750), (-0.8071, -0.5937, 0.6067), (-1.0193, -0.5790, 0.6432), (-1.2311, -0.5773, 0.6853), (-1.4423, -0.5810, 0.7300), (-1.6558, -0.5682, 0.7580), (-1.8500, -0.5200, 0.7200)], r=0.075, segs=8))
+bypass_hose = hot_pipe(tube([(-0.1000, -0.1600, 2.0800), (-0.1772, -0.2367, 1.9191), (-0.2708, -0.2845, 1.7554), (-0.3726, -0.3218, 1.5941), (-0.4998, -0.3479, 1.4497), (-0.6449, -0.3621, 1.3210), (-0.8002, -0.3726, 1.2044), (-0.9658, -0.3850, 1.1034), (-1.1430, -0.3965, 1.0241), (-1.3250, -0.4109, 0.9569), (-1.5073, -0.4407, 0.8966), (-1.6893, -0.4917, 0.8514), (-1.8400, -0.5300, 0.7400)], r=0.06, segs=8))

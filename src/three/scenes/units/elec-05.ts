@@ -8,31 +8,23 @@
  */
 import * as THREE from 'three';
 import {
-  createBench,
-  createBoxMesh,
-  createCylinderMesh,
   createFlow,
   createGauge,
+  createGlowMaterial,
   createMaterials,
   createPlate,
-  createPlatform,
   defineScene,
   disposeMaterials,
   disposeObject,
+  forEachMaterial,
+  loadScultaModel,
   setPartId,
   type SceneDefinition,
   type SceneInstance,
   type SceneParams,
   type Vec3Tuple,
 } from '../../kit';
-import {
-  createActuatorUnit,
-  createCanNode,
-  createEcuBoard,
-  createObdPort,
-  createSensorUnit,
-} from './elec-b/ecu';
-import { createLampUnit, createTwistedPair, createWire } from './elec-b/electrical';
+import { createIndicator, createLampUnit } from './elec-b/electrical';
 
 /* ---------------- 传感器 → ECU の信号線 ---------------- */
 const WIRE_SENSORS: Vec3Tuple[][] = [
@@ -279,202 +271,226 @@ const scene: SceneDefinition = defineScene({
     },
   ],
 
-  build(): SceneInstance {
+  async build(ctx): Promise<SceneInstance> {
     const mats = createMaterials();
-    const root = new THREE.Group();
-    root.name = 'elec-05-root';
 
-    root.add(createPlatform({ width: 6, depth: 4.2 }));
-    const bench = createBench({ width: 3.8, depth: 1.4, height: 0.85 });
-    bench.position.set(0, 0, -0.2);
-    root.add(bench);
-
-    // 背後の表示パネル（メータ / 説明板の取り付け面）
-    root.add(createBoxMesh([3.9, 1.12, 0.06], mats.bench, { position: [0, 1.42, -0.97], name: 'back-panel' }));
-
+    /* ---------------- 自定义材质 ---------------- */
     const pcbMat = new THREE.MeshStandardMaterial({ color: 0x1f4a3a, metalness: 0.3, roughness: 0.6 });
     const canHighMat = new THREE.MeshStandardMaterial({ color: 0xd8a03a, metalness: 0.25, roughness: 0.55 });
     const canLowMat = new THREE.MeshStandardMaterial({ color: 0x3a6ea5, metalness: 0.25, roughness: 0.55 });
     const signalMat = new THREE.MeshStandardMaterial({ color: 0x8a94a0, metalness: 0.3, roughness: 0.55 });
     const driveMat = new THREE.MeshStandardMaterial({ color: 0x6b7a45, metalness: 0.3, roughness: 0.55 });
+    const customMats = {
+      pcb: pcbMat,
+      can_high: canHighMat,
+      can_low: canLowMat,
+      signal_wire: signalMat,
+      drive_wire: driveMat,
+    };
 
-    /* ---------------- ECU 基板 ---------------- */
-    const ecu = createEcuBoard({
-      width: 1.15,
-      depth: 0.78,
-      boardMaterial: pcbMat,
-      chipMaterial: mats.plastic,
-      metalMaterial: mats.steel,
-      position: [-0.15, 0.89, -0.25],
-      name: 'ecu',
+    /* ---------------- Sculta 模型：工位 + ECU + 传感器 + 执行器 + CAN 双绞线 + OBD ---------------- */
+    const model = await loadScultaModel('elec-05', {
+      mats,
+      rootName: 'elec-05-root',
+      materials: customMats,
+      bindings: {
+        ecu: 'ecu',
+        sensor: 'sensor',
+        actuator: 'actuator',
+        valve_disk: { pivot: [1.96, 1.35, -0.28], noPartId: true },
+        can_node_b: 'can-node',
+        can_node_c: 'can-node',
+        can_bus: 'can-bus',
+        obd: 'obd',
+        warning_lamp: 'warning-lamp',
+      },
+      hotspots: ctx.hotspots,
     });
-    setPartId(ecu.group, 'ecu');
-    root.add(ecu.group);
+    const root = model.root;
+    const valveDisk = model.find('valve_disk');
 
-    /* ---------------- センサ群（左） ---------------- */
-    const sensorGroup = new THREE.Group();
-    sensorGroup.name = 'sensors';
-    sensorGroup.position.set(-1.64, 0.89, -0.26);
-    const sensorSpecs: {
-      id: string;
-      color: number;
-      probe: 'probe' | 'vane' | 'disc';
-      position: Vec3Tuple;
-    }[] = [
-      { id: 'water', color: 0x4fb3e8, probe: 'probe', position: [-0.21, 0, -0.19] },
-      { id: 'airflow', color: 0x8ad8ff, probe: 'vane', position: [-0.21, 0, 0.18] },
-      { id: 'throttle', color: 0x4ade80, probe: 'disc', position: [0.22, 0, -0.19] },
-      { id: 'o2', color: 0xffa524, probe: 'probe', position: [0.22, 0, 0.18] },
+    /* ---------------- 传感器信号 LED（动态发光） ---------------- */
+    const sensorSpecs: { id: string; color: number; led: Vec3Tuple }[] = [
+      { id: 'water', color: 0x4fb3e8, led: [-1.85, 0.9954, -0.35] },
+      { id: 'airflow', color: 0x8ad8ff, led: [-1.85, 0.9954, 0.02] },
+      { id: 'throttle', color: 0x4ade80, led: [-1.42, 0.9954, -0.35] },
+      { id: 'o2', color: 0xffa524, led: [-1.42, 0.9954, 0.02] },
     ];
     const sensorUnits = sensorSpecs.map((spec) => {
-      const unit = createSensorUnit({
+      const led = createIndicator({
         color: spec.color,
-        probe: spec.probe,
-        bodyMaterial: mats.plastic,
-        metalMaterial: mats.steel,
-        position: spec.position,
-        name: `sensor-${spec.id}`,
+        radius: 0.038,
+        intensity: 2.0,
+        position: spec.led,
+        name: `sensor-led-${spec.id}`,
       });
-      sensorGroup.add(unit.group);
-      return unit;
+      setPartId(led.group, 'sensor');
+      root.add(led.group);
+      return led;
     });
-    setPartId(sensorGroup, 'sensor');
-    root.add(sensorGroup);
 
-    /* ---------------- アクチュエータ群（右、支柱の上） ---------------- */
-    const actuatorGroup = new THREE.Group();
-    actuatorGroup.name = 'actuators';
-    actuatorGroup.position.set(1.66, 1.19, -0.26);
-    const injector = createActuatorUnit({
-      kind: 'injector',
+    /* ---------------- ECU 状态 LED（電源 / 通信 / 警告）、执行器股价、警告灯 ---------------- */
+    const ecuPower = createIndicator({ color: 0x58c4dc, position: [0.23, 1.0, -0.51], name: 'led-power' });
+    const ecuComm = createIndicator({ color: 0x4ade80, position: [0.31, 1.0, -0.51], name: 'led-comm' });
+    const ecuWarn = createIndicator({
+      color: 0xff4d4d,
+      radius: 0.042,
+      intensity: 2.4,
+      position: [0.39, 1.0, -0.51],
+      name: 'led-warning',
+    });
+    for (const ind of [ecuPower, ecuComm, ecuWarn]) {
+      setPartId(ind.group, 'ecu');
+      root.add(ind.group);
+    }
+    ecuPower.setLevel(1);
+
+    const injectorLed = createIndicator({
       color: 0xffb84d,
-      bodyMaterial: mats.plastic,
-      metalMaterial: mats.steel,
-      position: [-0.24, 0, -0.22],
-      name: 'injector',
+      radius: 0.04,
+      intensity: 2.2,
+      position: [1.26, 1.39, -0.46],
+      name: 'injector-led',
     });
-    const ignition = createActuatorUnit({
-      kind: 'coil',
+    const coilLed = createIndicator({
       color: 0xffe28a,
-      bodyMaterial: mats.plastic,
-      metalMaterial: mats.steel,
-      position: [-0.24, 0, 0.16],
-      name: 'ignition-coil',
+      radius: 0.04,
+      intensity: 2.2,
+      position: [1.26, 1.39, -0.08],
+      name: 'coil-led',
     });
-    const throttle = createActuatorUnit({
-      kind: 'throttle',
+    const throttleLed = createIndicator({
       color: 0x4ade80,
-      bodyMaterial: mats.plastic,
-      metalMaterial: mats.steel,
-      position: [0.24, 0, -0.02],
-      name: 'throttle-motor',
+      radius: 0.04,
+      intensity: 2.2,
+      position: [1.74, 1.39, -0.26],
+      name: 'throttle-led',
     });
-    actuatorGroup.add(injector.group, ignition.group, throttle.group);
-    // 支柱（ベンチ天板 y = 0.89 → アクチュエータ底面 y = 1.19）
-    for (const [px, pz] of [
-      [-0.24, -0.22],
-      [-0.24, 0.16],
-      [0.02, -0.02],
-    ]) {
-      actuatorGroup.add(
-        createCylinderMesh(0.035, 0.035, 0.3, mats.steelDark, {
-          position: [px, -0.15, pz],
-          radialSegments: 10,
-          name: 'post',
-        }),
-      );
+    for (const ind of [injectorLed, coilLed, throttleLed]) {
+      setPartId(ind.group, 'actuator');
+      root.add(ind.group);
     }
-    setPartId(actuatorGroup, 'actuator');
-    root.add(actuatorGroup);
 
-    /* ---------------- CAN ノード（他の ECU） ---------------- */
-    const nodeB = createCanNode({
-      bodyMaterial: mats.plastic,
-      metalMaterial: mats.steel,
+    // 噴射霧（Cone）＋ 点火スパーク（Sphere）：动态缩放，three.js 侧
+    const spray = new THREE.Mesh(
+      new THREE.ConeGeometry(0.11, 0.24, 12, 1, true),
+      createGlowMaterial(0xe0b64a, 1.6, { opacity: 0.5, transparent: true }),
+    );
+    spray.name = 'spray';
+    spray.position.set(1.42, 0.99, -0.48);
+    spray.rotation.x = Math.PI;
+    setPartId(spray, 'actuator');
+    root.add(spray);
+
+    const spark = new THREE.Mesh(
+      new THREE.SphereGeometry(0.05, 12, 10),
+      createGlowMaterial(0xffe28a, 2.6),
+    );
+    spark.name = 'spark';
+    spark.position.set(1.42, 0.91, -0.1);
+    setPartId(spark, 'actuator');
+    root.add(spark);
+
+    /* ---------------- CAN ノード LED ---------------- */
+    const nodeBLed = createIndicator({
       color: 0x4ade80,
-      position: [0.98, 0.89, -0.68],
-      name: 'can-node-b',
+      radius: 0.036,
+      intensity: 2.0,
+      position: [0.98, 1.17, -0.68],
+      name: 'can-node-b-led',
     });
-    const nodeC = createCanNode({
-      bodyMaterial: mats.plastic,
-      metalMaterial: mats.steel,
+    const nodeCLed = createIndicator({
       color: 0x4ade80,
-      position: [-1.25, 0.89, -0.68],
-      name: 'can-node-c',
+      radius: 0.036,
+      intensity: 2.0,
+      position: [-1.25, 1.17, -0.68],
+      name: 'can-node-c-led',
     });
-    setPartId(nodeB.group, 'can-node');
-    setPartId(nodeC.group, 'can-node');
-    root.add(nodeB.group, nodeC.group);
-
-    /* ---------------- CAN 双绞线 ---------------- */
-    const busGroup = new THREE.Group();
-    busGroup.name = 'can-bus';
-    const busPaths = [CAN_TRUNK, CAN_TAP_LEFT, CAN_TAP_RIGHT];
-    for (const path of busPaths) {
-      busGroup.add(
-        createTwistedPair({
-          points: path,
-          turnsPerMeter: 24,
-          spread: 0.05,
-          radius: 0.012,
-          materialA: canHighMat,
-          materialB: canLowMat,
-          tubularSegments: 48,
-        }),
-      );
-    }
-    setPartId(busGroup, 'can-bus');
-    root.add(busGroup);
-
-    /* ---------------- 信号線 / 出力線 ---------------- */
-    for (const path of WIRE_SENSORS) {
-      root.add(createWire({ points: path, radius: 0.014, material: signalMat, tubularSegments: 30 }));
-    }
-    for (const path of WIRE_ACTUATORS) {
-      root.add(createWire({ points: path, radius: 0.014, material: driveMat, tubularSegments: 30 }));
+    for (const ind of [nodeBLed, nodeCLed]) {
+      setPartId(ind.group, 'can-node');
+      root.add(ind.group);
     }
 
-    /* ---------------- 診断ツール + OBD-II インターフェース ---------------- */
-    const obdGroup = new THREE.Group();
-    obdGroup.name = 'obd';
-    obdGroup.position.set(1.12, 0.89, 0.3);
-    obdGroup.add(
-      createBoxMesh([0.5, 0.22, 0.34], mats.steelDark, { position: [-0.37, 0.11, 0], name: 'scanner-body' }),
-    );
-    obdGroup.add(
-      createBoxMesh([0.44, 0.02, 0.28], mats.plastic, { position: [-0.37, 0.225, 0], name: 'scanner-face' }),
-    );
-    obdGroup.add(
-      createObdPort({
-        metalMaterial: mats.steel,
-        bodyMaterial: mats.plastic,
-        pinMaterial: mats.copper,
-        position: [0.38, 0.09, 0],
-        rotation: [0, -0.45, 0],
-      }),
-    );
-    setPartId(obdGroup, 'obd');
-    root.add(obdGroup);
-
-    /* ---------------- 警告灯パネル ---------------- */
-    const warningPanel = new THREE.Group();
-    warningPanel.name = 'warning-panel';
-    warningPanel.position.set(-0.35, 0.89, 0.38);
-    warningPanel.add(createBoxMesh([0.34, 0.09, 0.3], mats.steelDark, { position: [0, 0.045, 0], name: 'meter-base' }));
+    /* ---------------- 警告灯（チェックランプ） ---------------- */
     const warningLamp = createLampUnit({
       color: 0xff4d4d,
       radius: 0.075,
       intensity: 2.8,
       housingMaterial: mats.chrome,
-      position: [0, 0.16, 0],
+      position: [-0.35, 1.05, 0.38],
       rotation: [-Math.PI / 2, 0, 0],
       name: 'check-lamp',
     });
-    warningPanel.add(warningLamp.group);
-    setPartId(warningPanel, 'warning-lamp');
-    root.add(warningPanel);
+    setPartId(warningLamp.group, 'warning-lamp');
+    root.add(warningLamp.group);
 
-    /* ---------------- 流れ（粒子） ---------------- */
+    /* ---------------- 流れ（Points 粒子） ---------------- */
+    const WIRE_SENSORS: Vec3Tuple[][] = [
+      [
+        [-1.85, 1.1, -0.45],
+        [-1.35, 1.16, -0.5],
+        [-0.95, 1.12, -0.28],
+        [-0.62, 1.04, -0.1],
+      ],
+      [
+        [-1.85, 1.1, -0.08],
+        [-1.45, 1.14, -0.06],
+        [-0.95, 1.08, -0.05],
+        [-0.62, 1.04, -0.08],
+      ],
+      [
+        [-1.42, 1.1, -0.45],
+        [-1.15, 1.14, -0.34],
+        [-0.85, 1.1, -0.18],
+        [-0.62, 1.04, -0.1],
+      ],
+      [
+        [-1.42, 1.1, -0.08],
+        [-1.1, 1.13, -0.03],
+        [-0.8, 1.07, -0.05],
+        [-0.62, 1.04, -0.08],
+      ],
+    ];
+    const WIRE_ACTUATORS: Vec3Tuple[][] = [
+      [
+        [0.31, 1.04, -0.09],
+        [0.6, 1.2, -0.25],
+        [1.05, 1.42, -0.42],
+        [1.53, 1.45, -0.48],
+      ],
+      [
+        [0.31, 1.04, -0.09],
+        [0.65, 1.22, -0.08],
+        [1.05, 1.5, -0.09],
+        [1.42, 1.62, -0.1],
+      ],
+      [
+        [0.31, 1.04, -0.09],
+        [0.75, 1.24, -0.2],
+        [1.25, 1.33, -0.26],
+        [1.66, 1.35, -0.28],
+      ],
+    ];
+    const CAN_TRUNK: Vec3Tuple[] = [
+      [1.45, 1.02, 0.2],
+      [1.35, 1.02, -0.2],
+      [1.02, 1.0, -0.52],
+      [0.6, 1.0, -0.8],
+      [0.0, 1.0, -0.86],
+      [-0.6, 1.0, -0.8],
+      [-1.02, 1.0, -0.52],
+    ];
+    const CAN_TAP_LEFT: Vec3Tuple[] = [
+      [-0.62, 1.0, -0.12],
+      [-0.66, 1.0, -0.5],
+      [-0.6, 1.0, -0.78],
+    ];
+    const CAN_TAP_RIGHT: Vec3Tuple[] = [
+      [0.31, 1.0, -0.12],
+      [0.42, 1.0, -0.5],
+      [0.55, 1.0, -0.78],
+    ];
+    const busPaths = [CAN_TRUNK, CAN_TAP_LEFT, CAN_TAP_RIGHT];
     const flowSensor = createFlow({
       paths: WIRE_SENSORS,
       color: 0x58c4dc,
@@ -501,7 +517,7 @@ const scene: SceneDefinition = defineScene({
     });
     root.add(flowSensor.group, flowActuator.group, flowBus.group);
 
-    /* ---------------- メータ / 説明板 ---------------- */
+    /* ---------------- メータ / 説明板（CanvasTexture） ---------------- */
     const gauge = createGauge({
       title: 'センサ入力',
       unit: '%',
@@ -554,23 +570,40 @@ const scene: SceneDefinition = defineScene({
       if (value > 0) flowSensor.update(elapsed, 0.35 + value * 1.2);
 
       // ECU：演算・自己診断
-      ecu.setActivity(busOn ? 0.4 + 0.6 * pulse : 0.2);
-      ecu.setFault(fault);
+      ecuComm.setLevel(0.15 + (busOn ? 0.4 + 0.6 * pulse : 0.2) * 0.85);
+      ecuWarn.setLevel(fault ? 1 : 0.02);
       gauge.update(value * 100);
 
       // アクチュエータ：ECU の指令で実際に動く
       const drive = 0.25 + 0.75 * value;
       const injectPulse = Math.sin(elapsed * 11) > 0.2 ? 1 : 0.05;
-      injector.setLevel(drive * injectPulse);
-      const sparkPulse = Math.sin(elapsed * 15) > 0.8 ? 1 : 0.04;
-      ignition.setLevel(sparkPulse * (0.4 + 0.6 * value));
-      throttle.setLevel(value);
+      const injectLevel = drive * injectPulse;
+      injectorLed.setLevel(injectLevel);
+      forEachMaterial(spray, (m) => {
+        const std = m as THREE.MeshStandardMaterial;
+        if ('emissiveIntensity' in std) std.emissiveIntensity = 0.05 + injectLevel * 1.6;
+      });
+      spray.visible = injectLevel > 0.03;
+      spray.scale.set(0.7 + injectLevel * 0.5, 0.5 + injectLevel * 0.9, 0.7 + injectLevel * 0.5);
+
+      const sparkLevel = (Math.sin(elapsed * 15) > 0.8 ? 1 : 0.04) * (0.4 + 0.6 * value);
+      coilLed.setLevel(sparkLevel);
+      forEachMaterial(spark, (m) => {
+        const std = m as THREE.MeshStandardMaterial;
+        if ('emissiveIntensity' in std) std.emissiveIntensity = 0.05 + sparkLevel * 2.6;
+      });
+      spark.visible = sparkLevel > 0.03;
+      spark.scale.setScalar(0.5 + sparkLevel * 0.7);
+
+      throttleLed.setLevel(value);
+      valveDisk.rotation.x = 0.05 + value * 1.15;
+
       flowActuator.setVisible(value > 0);
       if (value > 0) flowActuator.update(elapsed, 0.4 + value * 1.2);
 
       // CAN：多重通信
-      nodeB.setLevel(busOn && pulse ? 1 : 0.05);
-      nodeC.setLevel(busOn && pulseB ? 1 : 0.05);
+      nodeBLed.setLevel(busOn && pulse ? 1 : 0.05);
+      nodeCLed.setLevel(busOn && pulseB ? 1 : 0.05);
       flowBus.setVisible(busOn);
       if (busOn) flowBus.update(elapsed, 0.7);
 
@@ -605,6 +638,7 @@ const scene: SceneDefinition = defineScene({
         ecuPlate.dispose();
         scannerPlate.dispose();
         disposeMaterials(mats);
+        for (const mat of Object.values(customMats)) mat.dispose();
         disposeObject(root);
       },
     };

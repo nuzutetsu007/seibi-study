@@ -9,28 +9,18 @@
 import * as THREE from 'three';
 import {
   createGauge,
-  createGear,
   createMaterials,
   createPlate,
-  createPlatform,
-  createBoxMesh,
   defineScene,
   disposeMaterials,
   disposeObject,
-  setPartId,
+  loadScultaModel,
   type PlateLamp,
   type SceneDefinition,
   type SceneInstance,
   type SceneParams,
+  type ScultaPartBinding,
 } from '../../kit';
-import {
-  createCenterBearing,
-  createRod,
-  createShaft,
-  createShiftFork,
-  createSynchronizer,
-  createUniversalJoint,
-} from './drive/parts';
 
 /* 布局：变速箱轴线 = Z（齿轮在 XY 平面）；输入轴在上、输出轴在下 */
 const SHAFT_IN_Y = 1.22;
@@ -40,6 +30,14 @@ const CASE_CENTER_Z = -1.1;
 const GEAR_THICKNESS = 0.12;
 const SYNC_RADIUS = 0.11;
 const SLIDE = 0.11; // 同步器滑套啮合时的轴向移动量
+const FORK_Y = SHAFT_OUT_Y + 0.11 + 0.05; // 换挡叉基准高度
+const UJ1_POS: [number, number, number] = [0, SHAFT_OUT_Y, -0.02];
+const UJ2_POS: [number, number, number] = [0, 0.54, 2.76];
+/* 传动轴 A / B 的两端（与 Sculta 模型一致） */
+const PROP_A_FROM: [number, number, number] = [0, 0.76, 0.08];
+const PROP_A_TO: [number, number, number] = [0, 0.665, 1.06];
+const PROP_B_FROM: [number, number, number] = [0, 0.655, 1.24];
+const PROP_B_TO: [number, number, number] = [0, 0.54, 2.68];
 
 interface GearDef {
   id: string;
@@ -259,200 +257,92 @@ const scene: SceneDefinition = defineScene({
     },
   ],
 
-  build(): SceneInstance {
+  async build(ctx): Promise<SceneInstance> {
     const mats = createMaterials();
-    const root = new THREE.Group();
-    root.name = 'drive-02-root';
 
-    const platform = createPlatform({ width: 4.6, depth: 6.4 });
-    platform.position.set(0, 0, 0.5);
-    root.add(platform);
-
-    /* ---------------- 变速器 ---------------- */
     const gearById = new Map<string, GearDef>();
     GEARS.forEach((g) => gearById.set(g.id, g));
 
-    const inputShaft = createShaft({
-      length: 2.0,
-      radius: 0.07,
-      axis: 'z',
-      material: mats.steelDark,
-      name: 'input-shaft',
-    });
-    inputShaft.position.set(0, SHAFT_IN_Y, CASE_CENTER_Z);
-    setPartId(inputShaft, 'input-shaft');
-    root.add(inputShaft);
+    /* ---------------- Sculta 模型绑定表 ---------------- */
+    const mid = (
+      a: [number, number, number],
+      b: [number, number, number],
+    ): [number, number, number] => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
+    const bindings: Record<string, string | ScultaPartBinding> = {
+      input_shaft: { partId: 'input-shaft', pivot: [0, SHAFT_IN_Y, CASE_CENTER_Z] },
+      output_shaft: { partId: 'output-shaft', pivot: [0, SHAFT_OUT_Y, CASE_CENTER_Z] },
+      universal_joint: { partId: 'universal-joint', pivot: UJ1_POS },
+      universal_joint_b: { partId: 'universal-joint', pivot: UJ2_POS },
+      synchromesh_a: { partId: 'synchromesh', pivot: [0, SHAFT_OUT_Y, SYNCS[0].baseZ] },
+      synchromesh_b: { partId: 'synchromesh', pivot: [0, SHAFT_OUT_Y, SYNCS[1].baseZ] },
+      shift_fork_a: { partId: 'shift-fork', pivot: [0, FORK_Y, SYNCS[0].baseZ] },
+      shift_fork_b: { partId: 'shift-fork', pivot: [0, FORK_Y, SYNCS[1].baseZ] },
+      propeller_shaft_a: { partId: 'propeller-shaft', pivot: mid(PROP_A_FROM, PROP_A_TO) },
+      propeller_shaft_b: { partId: 'propeller-shaft', pivot: mid(PROP_B_FROM, PROP_B_TO) },
+      center_bearing: { partId: 'center-bearing' },
+      g_idler: { partId: 'gear-R' },
+    };
+    for (const def of GEARS) {
+      bindings[`g_in_${def.id}`] = `gear-${def.id}`;
+      bindings[`g_out_${def.id}`] = { partId: `gear-${def.id}`, pivot: [0, SHAFT_OUT_Y, def.z] };
+    }
 
-    const outputShaft = createShaft({
-      length: 2.1,
-      radius: 0.075,
-      axis: 'z',
-      material: mats.steelDark,
-      name: 'output-shaft',
+    const model = await loadScultaModel('drive-02', {
+      mats,
+      rootName: 'drive-02-root',
+      bindings,
+      hotspots: ctx.hotspots,
     });
-    outputShaft.position.set(0, SHAFT_OUT_Y, CASE_CENTER_Z);
-    setPartId(outputShaft, 'output-shaft');
-    root.add(outputShaft);
-    // 输出轴后端的法兰（转动标记）
-    outputShaft.add(
-      createBoxMesh([0.16, 0.16, 0.05], mats.aluminum, {
-        position: [0, 0, 1.0],
-        name: 'output-flange',
-      }),
-    );
+    const root = model.root;
+
+    const inputShaft = model.find('input_shaft');
+    const outputShaft = model.find('output_shaft');
+    const uj1 = model.find('universal_joint');
+    const uj2 = model.find('universal_joint_b');
+    const rodA = model.find('propeller_shaft_a');
+    const rodB = model.find('propeller_shaft_b');
+    const syncSleeves = [model.find('synchromesh_a'), model.find('synchromesh_b')];
+    const forks = [model.find('shift_fork_a'), model.find('shift_fork_b')];
+    const syncCur: number[] = SYNCS.map(() => 0);
+
+    /* 传动轴自转轴（沿杆方向；绕轴的枢轴 = 杆中点） */
+    const rodAxisA = new THREE.Vector3(
+      PROP_A_TO[0] - PROP_A_FROM[0],
+      PROP_A_TO[1] - PROP_A_FROM[1],
+      PROP_A_TO[2] - PROP_A_FROM[2],
+    ).normalize();
+    const rodAxisB = new THREE.Vector3(
+      PROP_B_TO[0] - PROP_B_FROM[0],
+      PROP_B_TO[1] - PROP_B_FROM[1],
+      PROP_B_TO[2] - PROP_B_FROM[2],
+    ).normalize();
 
     interface GearRuntime {
       def: GearDef;
-      outGear: THREE.Mesh;
+      outGear: THREE.Object3D;
       outPhase: number;
       phaseOffset: number;
       outRatio: number; // (含方向) 输出侧齿轮角速度 / 输入角速度
     }
     const gearRuntimes: GearRuntime[] = [];
-
     for (const def of GEARS) {
-      const moduleSize = (2 * CENTER_DIST) / (def.teethIn + def.teethOut);
-      const rIn = (moduleSize * def.teethIn) / 2;
-      const rOut = (moduleSize * def.teethOut) / 2;
-
-      // 输入轴上的齿轮（随输入轴一起转）
-      const gIn = createGear({
-        teeth: def.teethIn,
-        outerRadius: rIn,
-        thickness: GEAR_THICKNESS,
-        material: mats.steel,
-        name: `gear-in-${def.id}`,
-      });
-      gIn.position.set(0, 0, def.z - CASE_CENTER_Z);
-      setPartId(gIn, `gear-${def.id}`);
-      inputShaft.add(gIn);
-
-      // 输出轴上的齿轮（空转，只在被同步器锁住时带动输出轴）
-      const gOut = createGear({
-        teeth: def.teethOut,
-        outerRadius: rOut,
-        thickness: GEAR_THICKNESS,
-        material: mats.copper,
-        name: `gear-out-${def.id}`,
-      });
-      gOut.position.set(0, SHAFT_OUT_Y, def.z);
-      setPartId(gOut, `gear-${def.id}`);
-      root.add(gOut);
-
       gearRuntimes.push({
         def,
-        outGear: gOut,
+        outGear: model.find(`g_out_${def.id}`),
         outPhase: 0,
         phaseOffset: Math.PI / def.teethOut,
         outRatio: def.dir * (def.teethIn / def.teethOut),
       });
-
-      // 倒挡惰轮：同时与输入侧、输出侧齿轮啮合，使输出反向
       if (def.reverse) {
-        const rId = (moduleSize * 8) / 2;
-        const d1 = rIn + rId;
-        const d2 = rOut + rId;
-        const y =
-          (d1 * d1 - d2 * d2 - SHAFT_IN_Y * SHAFT_IN_Y + SHAFT_OUT_Y * SHAFT_OUT_Y) /
-          (2 * (SHAFT_OUT_Y - SHAFT_IN_Y));
-        const x = Math.sqrt(Math.max(0.0001, d1 * d1 - (y - SHAFT_IN_Y) * (y - SHAFT_IN_Y)));
-        const idler = createGear({
-          teeth: 8,
-          outerRadius: rId,
-          thickness: GEAR_THICKNESS,
-          material: mats.copper,
-          name: 'reverse-idler',
+        gearRuntimes.push({
+          def,
+          outGear: model.find('g_idler'),
+          outPhase: 0,
+          phaseOffset: 0,
+          outRatio: -def.teethIn / 8,
         });
-        idler.position.set(x, y, def.z);
-        setPartId(idler, `gear-${def.id}`);
-        root.add(idler);
-        gearRuntimes.push({ def, outGear: idler, outPhase: 0, phaseOffset: 0, outRatio: -def.teethIn / 8 });
       }
     }
-
-    // 同步器（装在输出轴上）：滑套 + 花键毂 + 同步环
-    const syncSleeves: THREE.Group[] = [];
-    const syncCur: number[] = [];
-    for (const sync of SYNCS) {
-      const sleeve = createSynchronizer(mats, { radius: SYNC_RADIUS, width: 0.14 });
-      sleeve.position.set(0, 0, sync.baseZ - CASE_CENTER_Z);
-      setPartId(sleeve, 'synchromesh');
-      outputShaft.add(sleeve);
-      syncSleeves.push(sleeve);
-      syncCur.push(0);
-    }
-
-    // 换挡叉（上方的拨叉，随滑套沿 Z 移动）
-    const forks: THREE.Group[] = [];
-    for (const sync of SYNCS) {
-      const fork = createShiftFork(mats, { halfWidth: SYNC_RADIUS + 0.05, drop: 0.14, stem: 0.22 });
-      fork.position.set(0, SHAFT_OUT_Y + SYNC_RADIUS + 0.05, sync.baseZ);
-      setPartId(fork, 'shift-fork');
-      root.add(fork);
-      fork.add(
-        createBoxMesh([0.09, 0.09, 0.09], mats.steelDark, {
-          position: [0, 0.26, 0],
-          name: 'fork-knob',
-        }),
-      );
-      forks.push(fork);
-    }
-
-    // 变速器支座
-    root.add(
-      createBoxMesh([0.5, 0.5, 0.42], mats.plastic, {
-        position: [0, 0.25, CASE_CENTER_Z],
-        name: 'transmission-stand',
-      }),
-    );
-
-    /* ---------------- 万向节 / 传动轴 / 中间支承轴承 ---------------- */
-    const uj1 = createUniversalJoint(mats, { radius: 0.11 });
-    uj1.position.set(0, SHAFT_OUT_Y, -0.02);
-    setPartId(uj1, 'universal-joint');
-    root.add(uj1);
-
-    const uj2 = createUniversalJoint(mats, { radius: 0.11 });
-    uj2.position.set(0, 0.54, 2.76);
-    setPartId(uj2, 'universal-joint');
-    root.add(uj2);
-
-    const rodA = createRod(mats.steel, [0, SHAFT_OUT_Y, 0.08], [0, 0.665, 1.06], {
-      radius: 0.055,
-      name: 'propeller-shaft-a',
-    });
-    setPartId(rodA.group, 'propeller-shaft');
-    root.add(rodA.group);
-    const rodB = createRod(mats.steel, [0, 0.655, 1.24], [0, 0.54, 2.68], {
-      radius: 0.055,
-      name: 'propeller-shaft-b',
-    });
-    setPartId(rodB.group, 'propeller-shaft');
-    root.add(rodB.group);
-    // 轴上的转动标记（让自转看得出来）
-    for (const rod of [rodA, rodB]) {
-      rod.body.add(
-        createBoxMesh([0.1, 0.03, 0.03], mats.aluminum, {
-          position: [0.06, 0.35, 0],
-          name: 'spin-marker',
-        }),
-        createBoxMesh([0.1, 0.03, 0.03], mats.aluminum, {
-          position: [-0.06, -0.35, 0],
-          name: 'spin-marker',
-        }),
-      );
-    }
-
-    const centerBearing = createCenterBearing(mats, { radius: 0.12 });
-    centerBearing.position.set(0, 0.66, 1.15);
-    setPartId(centerBearing, 'center-bearing');
-    root.add(centerBearing);
-    root.add(
-      createBoxMesh([0.09, 0.62, 0.09], mats.plastic, {
-        position: [0, 0.31, 1.15],
-        name: 'center-bearing-stand',
-      }),
-    );
 
     /* ---------------- 仪表 / 说明板 ---------------- */
     const rpmGauge = createGauge({
@@ -521,8 +411,8 @@ const scene: SceneDefinition = defineScene({
       outputShaft.rotation.z = outPhase;
       uj1.rotation.z = outPhase;
       uj2.rotation.z = outPhase;
-      rodA.body.rotation.y = outPhase;
-      rodB.body.rotation.y = outPhase;
+      rodA.quaternion.setFromAxisAngle(rodAxisA, outPhase);
+      rodB.quaternion.setFromAxisAngle(rodAxisB, outPhase);
 
       // 同步器滑套与换挡叉：平滑滑向选中挡位
       const targets = [0, 0];
@@ -533,7 +423,8 @@ const scene: SceneDefinition = defineScene({
       const k = Math.min(1, dt * 9);
       for (let i = 0; i < syncSleeves.length; i++) {
         syncCur[i] += (targets[i] - syncCur[i]) * k;
-        syncSleeves[i].position.z = SYNCS[i].baseZ - CASE_CENTER_Z + syncCur[i];
+        syncSleeves[i].rotation.z = outPhase;
+        syncSleeves[i].position.z = SYNCS[i].baseZ + syncCur[i];
         forks[i].position.z = SYNCS[i].baseZ + syncCur[i];
       }
 

@@ -1,0 +1,257 @@
+# engine-05 吸排気装置と日常点検の基礎（剖面エンジン + 簡易ガレージ）（Sculta-Pipe）
+# 座標規約：sculta x = three.x, sculta y = -three.z, sculta z = three.y（単位：メートル）
+# 材質名 wall / slat / hazard / stand / beam / shutter_housing / pendant_shade / baffle /
+# element / crank_mark / beacon / work_lamp / tank_glass / tank_mark は three.js 側で差し替える。
+
+def steel(p) = p | mat("steel", color=(0.604, 0.651, 0.698), metallic=0.85, roughness=0.35)
+def steel_dark(p) = p | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+def dark_metal(p) = p | mat("darkMetal", color=(0.169, 0.204, 0.251), metallic=0.6, roughness=0.55)
+def cast_iron(p) = p | mat("castIron", color=(0.29, 0.318, 0.357), metallic=0.5, roughness=0.75)
+def aluminum(p) = p | mat("aluminum", color=(0.761, 0.792, 0.827), metallic=0.9, roughness=0.28)
+def chrome(p) = p | mat("chrome", color=(0.875, 0.902, 0.933), metallic=0.95, roughness=0.15)
+def plastic(p) = p | mat("plastic", color=(0.165, 0.188, 0.22), metallic=0.15, roughness=0.7)
+def floor_mat(p) = p | mat("floor", color=(0.078, 0.102, 0.133), metallic=0.25, roughness=0.85)
+def cutaway(p) = p | mat("cutaway", color=(0.624, 0.706, 0.784), metallic=0.2, roughness=0.4, alpha=0.14)
+def coolant(p) = p | mat("coolant", color=(0.310, 0.702, 0.910), metallic=0.1, roughness=0.25, emissive=(0.310, 0.702, 0.910), emissive_strength=0.4)
+def wall(p) = p | mat("wall", color=(0.086, 0.114, 0.153), metallic=0.12, roughness=0.92)
+def slat(p) = p | mat("slat", color=(0.224, 0.263, 0.310), metallic=0.75, roughness=0.4)
+def hazard(p) = p | mat("hazard", color=(0.541, 0.416, 0.133), metallic=0.1, roughness=0.85)
+def stand(p) = p | mat("stand", color=(0.137, 0.173, 0.220), metallic=0.5, roughness=0.6)
+def beam(p) = p | mat("beam", color=(0.114, 0.149, 0.200), metallic=0.3, roughness=0.8)
+def housing(p) = p | mat("shutter_housing", color=(0.165, 0.200, 0.251), metallic=0.7, roughness=0.5)
+def shade(p) = p | mat("pendant_shade", color=(0.173, 0.212, 0.267), metallic=0.7, roughness=0.45)
+def baffle(p) = p | mat("baffle", color=(0.486, 0.529, 0.580), metallic=0.8, roughness=0.4)
+def element_mat(p) = p | mat("element", color=(0.843, 0.769, 0.604), metallic=0.0, roughness=0.95)
+def crank_mark(p) = p | mat("crank_mark", color=(0.941, 0.627, 0.125), metallic=0.4, roughness=0.4)
+def beacon(p) = p | mat("beacon", color=(0.290, 0.067, 0.078), metallic=0.3, roughness=0.4, emissive=(1.0, 0.176, 0.176), emissive_strength=0.15)
+def work_lamp(p) = p | mat("work_lamp", color=(1.0, 0.941, 0.824), metallic=0.1, roughness=0.3, emissive=(1.0, 0.941, 0.824), emissive_strength=1.5)
+def tank_glass(p) = p | mat("tank_glass", color=(0.749, 0.839, 0.894), metallic=0.05, roughness=0.12, alpha=0.24)
+def tank_mark(p) = p | mat("tank_mark", color=(0.910, 0.933, 0.957), metallic=0.1, roughness=0.3, emissive=(0.910, 0.933, 0.957), emissive_strength=0.5)
+
+# ================================================================
+# 1. 簡易ガレージ（床・壁・シャッター・照明・回転灯）
+# ================================================================
+gce_floor = floor_mat(box(15, 8.4, 0.2, at=(0.35, 0.2, -0.1)))
+gce_hazard_lines = hazard(box(5.3, 0.08, 0.02, at=[(-0.35, -1.36, 0.012), (-0.35, 1.32, 0.012)]))
+gce_hazard_side = hazard(box(0.08, 2.68, 0.02, at=[(-3.0, -0.02, 0.012), (2.3, -0.02, 0.012)]))
+gce_wall_l = wall(box(8.15, 0.2, 4.4, at=(-3.075, 4.3, 2.2)))
+gce_wall_r = wall(box(2.95, 0.2, 4.4, at=(6.375, 4.3, 2.2)))
+gce_wall_top = wall(box(3.9, 0.2, 1.1, at=(2.95, 4.3, 3.85)))
+gce_wall_side = wall(box(0.2, 8.4, 4.4, at=(-7.15, 0.2, 2.2)))
+gce_beam = beam(box(15, 0.34, 0.2, at=(0.35, 4.05, 4.3)))
+group("garage_shell", [
+    "gce_floor", "gce_hazard_lines", "gce_hazard_side", "gce_wall_l", "gce_wall_r",
+    "gce_wall_top", "gce_wall_side", "gce_beam"
+  ])
+
+# 巻き上げシャッター（スラットは three.js 側で visible を切り替える）
+slat_0 = slat(box(3.84, 0.07, 0.275, at=(2.95, 4.16, 0.165)))
+slat_1 = slat(box(3.84, 0.07, 0.275, at=(2.95, 4.16, 0.455)))
+slat_2 = slat(box(3.84, 0.07, 0.275, at=(2.95, 4.16, 0.745)))
+slat_3 = slat(box(3.84, 0.07, 0.275, at=(2.95, 4.16, 1.035)))
+slat_4 = slat(box(3.84, 0.07, 0.275, at=(2.95, 4.16, 1.325)))
+slat_5 = slat(box(3.84, 0.07, 0.275, at=(2.95, 4.16, 1.615)))
+slat_6 = slat(box(3.84, 0.07, 0.275, at=(2.95, 4.16, 1.905)))
+slat_7 = slat(box(3.84, 0.07, 0.275, at=(2.95, 4.16, 2.195)))
+slat_8 = slat(box(3.84, 0.07, 0.275, at=(2.95, 4.16, 2.485)))
+slat_9 = slat(box(3.84, 0.07, 0.275, at=(2.95, 4.16, 2.775)))
+slat_10 = slat(box(3.84, 0.07, 0.275, at=(2.95, 4.16, 3.065)))
+gce_shutter_housing = housing(box(4.14, 0.34, 0.34, at=(2.95, 4.16, 3.46)))
+gce_shutter_rail_l = slat(box(0.12, 0.2, 3.3, at=(0.98, 4.16, 1.65)))
+gce_shutter_rail_r = slat(box(0.12, 0.2, 3.3, at=(4.92, 4.16, 1.65)))
+group("shutter_frame", ["gce_shutter_housing", "gce_shutter_rail_l", "gce_shutter_rail_r"])
+
+# 作業灯（バー 3 本 + ペンダント）
+gce_lamp_door = work_lamp(box(3.6, 0.14, 0.1, at=(2.95, 3.96, 3.64)))
+gce_lamp_wall_a = work_lamp(box(2.4, 0.12, 0.14, at=(-2.6, 4.08, 3.4)))
+gce_lamp_wall_b = work_lamp(box(2.4, 0.12, 0.14, at=(-5.4, 4.08, 3.4)))
+gce_pendant_rod = dark_metal(cyl(0.015, 1.1, segs=6, at=(-0.1, -0.35, 3.85)))
+gce_pendant_shade = shade(revolve([
+    (0.16, 0.15), (0.44, 0.0), (0.41, 0.0), (0.13, 0.15), (0.16, 0.15)
+  ], segs=18) | move(-0.1, -0.35, 3.3))
+gce_pendant_bulb = work_lamp(sphere(0.13, segs=10, at=(-0.1, -0.35, 3.2)))
+group("garage_lamps", [
+    "gce_lamp_door", "gce_lamp_wall_a", "gce_lamp_wall_b",
+    "gce_pendant_rod", "gce_pendant_shade", "gce_pendant_bulb"
+  ])
+
+# 回転灯（CO が溜まると赤く点滅）
+gce_beacon_dome = beacon(sphere(0.16, segs=12, at=(0.35, 4.1, 3.62)))
+gce_beacon_base = dark_metal(cyl(0.2, 0.08, segs=12, at=(0.35, 4.1, 3.58)))
+gce_beacon_bar = beacon(box(7.6, 0.06, 0.06, at=(-3.2, 4.16, 0.12)))
+group("garage_beacon", ["gce_beacon_dome", "gce_beacon_base", "gce_beacon_bar"])
+
+# ================================================================
+# 2. エンジン本体（直列 4 気筒・剖面）
+# ================================================================
+eng_stand_top = stand(box(4.9, 2.2, 0.1, at=(-0.35, -0.05, 0.67)))
+eng_stand_legs = dark_metal(box(0.14, 0.14, 0.62, at=[
+    (-2.6, 0.85, 0.31), (1.9, 0.85, 0.31), (-2.6, -0.95, 0.31), (1.9, -0.95, 0.31)
+  ]))
+eng_block_cut = cutaway(box(3.4, 1.1, 1.53, at=(0, 0, 1.485)))
+eng_block_back = cast_iron(box(3.4, 0.08, 1.53, at=(0, 0.53, 1.485)))
+eng_block_sides = cast_iron(box(0.09, 1.1, 1.53, at=[(-1.72, 0, 1.485), (1.72, 0, 1.485)]))
+eng_gasket = steel(box(3.46, 1.14, 0.05, at=(0, 0, 2.265)))
+eng_head_cut = cutaway(box(3.5, 0.86, 0.32, at=(0, 0, 2.41)))
+group("engine/engine_block", [
+    "eng_stand_top", "eng_stand_legs", "eng_block_cut", "eng_block_back",
+    "eng_block_sides", "eng_gasket", "eng_head_cut"
+  ])
+
+# ピストン + リング（three.js 側で y を動かす）
+piston_body_0 = aluminum(cyl(0.2, 0.32, segs=20, at=(-1.08, 0, 1.68)))
+piston_ring_0 = dark_metal(pipe(0.221, 0.189, 0.032, segs=16, at=[(-1.08, 0, 1.8), (-1.08, 0, 1.75)]))
+group("engine/piston_0", ["piston_body_0", "piston_ring_0"])
+piston_body_1 = aluminum(cyl(0.2, 0.32, segs=20, at=(-0.36, 0, 1.68)))
+piston_ring_1 = dark_metal(pipe(0.221, 0.189, 0.032, segs=16, at=[(-0.36, 0, 1.8), (-0.36, 0, 1.75)]))
+group("engine/piston_1", ["piston_body_1", "piston_ring_1"])
+piston_body_2 = aluminum(cyl(0.2, 0.32, segs=20, at=(0.36, 0, 1.68)))
+piston_ring_2 = dark_metal(pipe(0.221, 0.189, 0.032, segs=16, at=[(0.36, 0, 1.8), (0.36, 0, 1.75)]))
+group("engine/piston_2", ["piston_body_2", "piston_ring_2"])
+piston_body_3 = aluminum(cyl(0.2, 0.32, segs=20, at=(1.08, 0, 1.68)))
+piston_ring_3 = dark_metal(pipe(0.221, 0.189, 0.032, segs=16, at=[(1.08, 0, 1.8), (1.08, 0, 1.75)]))
+group("engine/piston_3", ["piston_body_3", "piston_ring_3"])
+
+# コンロッド（長さ 1 の箱を three.js 側で scale.y する）
+rod_0 = steel_dark(box(0.075, 0.13, 1, at=(-1.08, 0, 1.38)))
+rod_1 = steel_dark(box(0.075, 0.13, 1, at=(-0.36, 0, 1.38)))
+rod_2 = steel_dark(box(0.075, 0.13, 1, at=(0.36, 0, 1.38)))
+rod_3 = steel_dark(box(0.075, 0.13, 1, at=(1.08, 0, 1.38)))
+
+# クランクシャフト（three.js 側で rotation.x）
+crank_shaft = steel_dark(cyl(0.085, 3.5, segs=14, axis=x, at=(0, 0, 1.08)))
+crank_pin_0 = steel_dark(cyl(0.075, 0.26, segs=12, axis=x, at=(-1.08, 0, 1.3)))
+crank_web_0 = steel_dark(box(0.06, 0.2, 0.46, at=[(-1.23, 0, 1.19), (-0.93, 0, 1.19)]))
+crank_pin_1 = steel_dark(cyl(0.075, 0.26, segs=12, axis=x, at=(-0.36, 0, 0.86)))
+crank_web_1 = steel_dark(box(0.06, 0.2, 0.46, at=[(-0.51, 0, 0.97), (-0.21, 0, 0.97)]))
+crank_pin_2 = steel_dark(cyl(0.075, 0.26, segs=12, axis=x, at=(0.36, 0, 0.86)))
+crank_web_2 = steel_dark(box(0.06, 0.2, 0.46, at=[(0.21, 0, 0.97), (0.51, 0, 0.97)]))
+crank_pin_3 = steel_dark(cyl(0.075, 0.26, segs=12, axis=x, at=(1.08, 0, 1.3)))
+crank_web_3 = steel_dark(box(0.06, 0.2, 0.46, at=[(0.93, 0, 1.19), (1.23, 0, 1.19)]))
+crank_flywheel = steel_dark(cyl(0.34, 0.1, segs=22, axis=x, at=(1.86, 0, 1.08)))
+crank_flywheel_mark = crank_mark(box(0.1, 0.14, 0.06, at=(1.88, 0, 1.35)))
+group("engine/crank_rotating", [
+    "crank_shaft", "crank_pin_0", "crank_web_0", "crank_pin_1", "crank_web_1",
+    "crank_pin_2", "crank_web_2", "crank_pin_3", "crank_web_3",
+    "crank_flywheel", "crank_flywheel_mark"
+  ])
+
+# バルブ（吸気・排気 × 4 気筒）
+
+# バルブ（吸気 = sculta y +0.16 / 排気 = sculta y -0.16）
+def v_head(vx, vy) = steel(cone(0.075, 0.095, 0.045, segs=14, at=(vx, vy, 2.225)))
+def v_stem(vx, vy) = steel(cyl(0.028, 0.6, segs=10, at=(vx, vy, 2.58)))
+def v_ret(vx, vy) = chrome(cyl(0.055, 0.05, segs=10, at=(vx, vy, 2.88)))
+
+v0_0_head = v_head(-1.08, 0.16)
+v0_0_stem = v_stem(-1.08, 0.16)
+v0_0_ret = v_ret(-1.08, 0.16)
+group("engine/valve_0_0", ["v0_0_head", "v0_0_stem", "v0_0_ret"])
+v0_1_head = v_head(-1.08, -0.16)
+v0_1_stem = v_stem(-1.08, -0.16)
+v0_1_ret = v_ret(-1.08, -0.16)
+group("engine/valve_0_1", ["v0_1_head", "v0_1_stem", "v0_1_ret"])
+
+v1_0_head = v_head(-0.36, 0.16)
+v1_0_stem = v_stem(-0.36, 0.16)
+v1_0_ret = v_ret(-0.36, 0.16)
+group("engine/valve_1_0", ["v1_0_head", "v1_0_stem", "v1_0_ret"])
+v1_1_head = v_head(-0.36, -0.16)
+v1_1_stem = v_stem(-0.36, -0.16)
+v1_1_ret = v_ret(-0.36, -0.16)
+group("engine/valve_1_1", ["v1_1_head", "v1_1_stem", "v1_1_ret"])
+
+v2_0_head = v_head(0.36, 0.16)
+v2_0_stem = v_stem(0.36, 0.16)
+v2_0_ret = v_ret(0.36, 0.16)
+group("engine/valve_2_0", ["v2_0_head", "v2_0_stem", "v2_0_ret"])
+v2_1_head = v_head(0.36, -0.16)
+v2_1_stem = v_stem(0.36, -0.16)
+v2_1_ret = v_ret(0.36, -0.16)
+group("engine/valve_2_1", ["v2_1_head", "v2_1_stem", "v2_1_ret"])
+
+v3_0_head = v_head(1.08, 0.16)
+v3_0_stem = v_stem(1.08, 0.16)
+v3_0_ret = v_ret(1.08, 0.16)
+group("engine/valve_3_0", ["v3_0_head", "v3_0_stem", "v3_0_ret"])
+v3_1_head = v_head(1.08, -0.16)
+v3_1_stem = v_stem(1.08, -0.16)
+v3_1_ret = v_ret(1.08, -0.16)
+group("engine/valve_3_1", ["v3_1_head", "v3_1_stem", "v3_1_ret"])
+
+# ============================ 吸気系 ============================
+cleaner_duct = plastic(tube([(-2.8600, -0.0600, 2.7800), (-2.8177, 0.0068, 2.8097), (-2.7759, 0.0737, 2.8401), (-2.7335, 0.1405, 2.8695), (-2.6889, 0.2073, 2.8956), (-2.6418, 0.2744, 2.9161), (-2.5932, 0.3418, 2.9315), (-2.5411, 0.4072, 2.9433), (-2.4811, 0.4658, 2.9522), (-2.4075, 0.5066, 2.9529), (-2.3300, 0.5400, 2.9500)], r=0.12, segs=8))
+exhaust_downpipe = cast_iron(tube([(1.7800, -0.7200, 2.5000), (1.8612, -0.6942, 2.3491), (1.9447, -0.6692, 2.1994), (2.0166, -0.6401, 2.0445), (2.0683, -0.6050, 1.8831), (2.1003, -0.5666, 1.7171), (2.1247, -0.5266, 1.5503), (2.1486, -0.4848, 1.3838), (2.1801, -0.4404, 1.2193), (2.2329, -0.3910, 1.0621), (2.3092, -0.3324, 0.9183), (2.4209, -0.2718, 0.8014), (2.5681, -0.2239, 0.7263), (2.7338, -0.1867, 0.6922), (2.9000, -0.1500, 0.6600)], r=0.105, segs=8))
+tail_pipe = cast_iron(tube([(4.5000, -0.1500, 0.6600), (4.6257, -0.1966, 0.6509), (4.7518, -0.2423, 0.6419), (4.8775, -0.2890, 0.6328), (5.0019, -0.3390, 0.6236), (5.1240, -0.3944, 0.6143), (5.2438, -0.4547, 0.6047), (5.3620, -0.5178, 0.5951), (5.4797, -0.5820, 0.5856), (5.5977, -0.6456, 0.5763), (5.7154, -0.7099, 0.5674), (5.8327, -0.7750, 0.5587), (5.9500, -0.8400, 0.5500)], r=0.085, segs=8))
+intake_runner_0 = aluminum(tube([(-1.0800, 0.5500, 2.9500), (-1.0800, 0.5359, 2.8705), (-1.0800, 0.5197, 2.7915), (-1.0800, 0.4880, 2.7174), (-1.0800, 0.4440, 2.6498), (-1.0800, 0.3950, 2.5856), (-1.0800, 0.3432, 2.5237), (-1.0800, 0.2849, 2.4681), (-1.0800, 0.2200, 2.4200)], r=0.085, segs=8))
+exhaust_runner_0 = cast_iron(tube([(-1.0800, -0.2800, 2.4200), (-1.0800, -0.3542, 2.4327), (-1.0800, -0.4284, 2.4455), (-1.0800, -0.5022, 2.4605), (-1.0800, -0.5751, 2.4790), (-1.0800, -0.6476, 2.4995), (-1.0800, -0.7200, 2.5200)], r=0.075, segs=8))
+intake_runner_1 = aluminum(tube([(-0.3600, 0.5500, 2.9500), (-0.3600, 0.5359, 2.8705), (-0.3600, 0.5197, 2.7915), (-0.3600, 0.4880, 2.7174), (-0.3600, 0.4440, 2.6498), (-0.3600, 0.3950, 2.5856), (-0.3600, 0.3432, 2.5237), (-0.3600, 0.2849, 2.4681), (-0.3600, 0.2200, 2.4200)], r=0.085, segs=8))
+exhaust_runner_1 = cast_iron(tube([(-0.3600, -0.2800, 2.4200), (-0.3600, -0.3542, 2.4327), (-0.3600, -0.4284, 2.4455), (-0.3600, -0.5022, 2.4605), (-0.3600, -0.5751, 2.4790), (-0.3600, -0.6476, 2.4995), (-0.3600, -0.7200, 2.5200)], r=0.075, segs=8))
+intake_runner_2 = aluminum(tube([(0.3600, 0.5500, 2.9500), (0.3600, 0.5359, 2.8705), (0.3600, 0.5197, 2.7915), (0.3600, 0.4880, 2.7174), (0.3600, 0.4440, 2.6498), (0.3600, 0.3950, 2.5856), (0.3600, 0.3432, 2.5237), (0.3600, 0.2849, 2.4681), (0.3600, 0.2200, 2.4200)], r=0.085, segs=8))
+exhaust_runner_2 = cast_iron(tube([(0.3600, -0.2800, 2.4200), (0.3600, -0.3542, 2.4327), (0.3600, -0.4284, 2.4455), (0.3600, -0.5022, 2.4605), (0.3600, -0.5751, 2.4790), (0.3600, -0.6476, 2.4995), (0.3600, -0.7200, 2.5200)], r=0.075, segs=8))
+intake_runner_3 = aluminum(tube([(1.0800, 0.5500, 2.9500), (1.0800, 0.5359, 2.8705), (1.0800, 0.5197, 2.7915), (1.0800, 0.4880, 2.7174), (1.0800, 0.4440, 2.6498), (1.0800, 0.3950, 2.5856), (1.0800, 0.3432, 2.5237), (1.0800, 0.2849, 2.4681), (1.0800, 0.2200, 2.4200)], r=0.085, segs=8))
+exhaust_runner_3 = cast_iron(tube([(1.0800, -0.2800, 2.4200), (1.0800, -0.3542, 2.4327), (1.0800, -0.4284, 2.4455), (1.0800, -0.5022, 2.4605), (1.0800, -0.5751, 2.4790), (1.0800, -0.6476, 2.4995), (1.0800, -0.7200, 2.5200)], r=0.075, segs=8))
+clr_shell = cutaway(pipe(0.62, 0.6, 0.5, segs=26, at=(-3.15, -0.15, 2.7)))
+element = element_mat(cyl(0.45, 0.34, segs=14, at=(-3.15, -0.15, 2.7)))
+clr_lid_top = steel_dark(cyl(0.66, 0.09, segs=26, at=(-3.15, -0.15, 2.97)))
+clr_lid_knob = chrome(cyl(0.07, 0.08, segs=8, at=(-3.15, -0.15, 3.05)))
+group("engine/clr_lid", ["clr_lid_top", "clr_lid_knob"])
+clr_base = steel_dark(cyl(0.66, 0.08, segs=26, at=(-3.15, -0.15, 2.43)))
+clr_inlet = plastic(cyl(0.13, 0.6, segs=14, axis=x, at=(-3.9, -0.15, 2.72)))
+group("engine/air_cleaner", ["clr_shell", "clr_inlet"])
+
+# スロットル・バルブ
+thr_plate = chrome(cyl(0.26, 0.035, segs=26, axis=x, at=(-2.1, 0.55, 2.95)))
+thr_shaft = steel_dark(cyl(0.04, 0.78, segs=10, at=(-2.1, 0.55, 2.95)))
+thr_lever = crank_mark(box(0.26, 0.07, 0.055, at=(-2.0, 0.55, 3.39)))
+group("engine/throttle/throttle_pivot", ["thr_plate", "thr_shaft", "thr_lever"])
+thr_flanges = steel_dark(cyl(0.34, 0.06, segs=24, axis=x, at=[(-2.34, 0.55, 2.95), (-1.86, 0.55, 2.95)]))
+thr_bore = cutaway(pipe(0.3, 0.28, 0.42, segs=24, axis=x, at=(-2.1, 0.55, 2.95)))
+group("engine/throttle", ["thr_flanges", "thr_bore"])
+
+# インテーク・マニホールド
+intake_plenum = aluminum(cyl(0.15, 3.7, segs=18, axis=x, at=(0, 0.55, 2.95)))
+group("engine/intake_manifold", ["intake_plenum", "intake_runner_0", "intake_runner_1", "intake_runner_2", "intake_runner_3"])
+
+# ============================ 排気系 ============================
+exhaust_collector = cast_iron(cyl(0.11, 3.15, segs=16, axis=x, at=(0.225, -0.72, 2.52)))
+group("engine/exhaust_manifold", ["exhaust_collector", "exhaust_runner_0", "exhaust_runner_1", "exhaust_runner_2", "exhaust_runner_3"])
+
+# マフラ（剖面：半透明シェル + 隔壁 3 枚 + 内部パイプ 2 本 + 両端の縁）
+muf_baffles = baffle(pipe(0.345, 0.085, 0.02, segs=26, axis=x, at=[
+    (3.7, -0.15, 0.66), (3.3, -0.15, 0.66), (4.1, -0.15, 0.66)
+  ]))
+muf_pipes = steel(cyl(0.07, 0.65, segs=14, axis=x, at=[(3.225, -0.15, 0.66), (4.175, -0.15, 0.66)]))
+muf_shell = cutaway(pipe(0.36, 0.34, 1.6, segs=26, axis=x, at=(3.7, -0.15, 0.66)))
+muf_rims = steel_dark(pipe(0.39, 0.33, 0.06, segs=24, axis=x, at=[(2.9, -0.15, 0.66), (4.5, -0.15, 0.66)]))
+muf_supports = dark_metal(box(0.14, 0.56, 0.3, at=[(3.15, -0.15, 0.15), (4.25, -0.15, 0.15)]))
+group("engine/muffler", ["muf_baffles", "muf_pipes", "muf_shell", "muf_rims", "muf_supports"])
+
+# 排気ガス出口（ホットスポット 'exhaust-gas' のアンカー）
+exhaust_tip = chrome(pipe(0.122, 0.078, 0.044, segs=20) | rot(29.68, 0, 0) | rot(0, 94.09, 0) | move(5.95, -0.84, 0.55))
+
+# ===================== 日常点検の点検ポイント =====================
+dip_handle = crank_mark(pipe(0.111, 0.059, 0.052, segs=16, axis=y)
+  | rot(0, -11.46, 0) | rot(0, 0, -25.78) | rot(20.05, 0, 0) | move(-1.98, -0.45, 2.88))
+dip_blade = steel(cyl(0.026, 0.95, segs=8) | rot(0, -17.19, 0) | move(-1.84, -0.45, 2.38))
+
+reserve_glass = tank_glass(box(0.44, 0.32, 0.56, at=(-2.5, -0.35, 1.11)))
+reserve_fluid = coolant(box(0.36, 0.24, 0.3, at=(-2.5, -0.35, 1.01)))
+reserve_cap = dark_metal(cyl(0.1, 0.07, segs=14, at=(-2.5, -0.35, 1.43)))
+reserve_marks = tank_mark(box(0.12, 0.01, 0.012, at=[(-2.42, -0.52, 1.21), (-2.42, -0.52, 1.05)]))
+group("engine/reserve_tank", ["reserve_glass", "reserve_fluid", "reserve_cap", "reserve_marks"])
+
+# 警告灯パネル（ダッシュボード風）
+dash_frame = dark_metal(box(1.24, 0.09, 0.46) | rot(0, 0, 25.78) | move(-2.9, -1.5, 1.95))
+dash_post = steel_dark(cyl(0.045, 1.7, segs=8, at=(-2.9, -1.5, 0.8)))
+dash_base = dark_metal(box(0.56, 0.56, 0.06) | rot(0, 0, 25.78) | move(-2.9, -1.5, -0.02))
+group("engine/warning_lamp", ["dash_frame", "dash_post", "dash_base"])
+
+# ================================================================
+# 3. 吸排気の配管（経路スイープ）
+# ================================================================
+
+# エンジン本体に属する単独パーツも 'engine' グループ配下に（微振動をまとめて動かす）
+group("engine/rods", ["rod_0", "rod_1", "rod_2", "rod_3"])
+group("engine/dipstick", ["dip_handle", "dip_blade"])
+group("engine/exhaust_tip", ["exhaust_tip"])

@@ -6,19 +6,22 @@
  */
 import * as THREE from 'three';
 import {
-  createBackWall,
   createGauge,
+  createGlowMaterial,
   createLamp,
   createMaterials,
   defineScene,
   disposeMaterials,
   disposeObject,
+  forEachMaterial,
+  loadScultaModel,
   setPartId,
   type SceneDefinition,
   type SceneInstance,
   type SceneParams,
+  type ScultaPartBinding,
 } from '../../kit';
-import { benchPoint, clamp01, createFluidContainer, createReadoutBoard, createWorkStation } from './mat-a/common';
+import { clamp01, createReadoutBoard } from './mat-a/common';
 
 type FluidKey = 'llc' | 'brake' | 'atf' | 'psf' | 'electrolyte' | 'washer';
 
@@ -268,67 +271,84 @@ const scene: SceneDefinition = defineScene({
     },
   ],
 
-  build(ctx): SceneInstance {
-    void ctx;
+  async build(ctx): Promise<SceneInstance> {
     const mats = createMaterials();
-    const root = new THREE.Group();
-    root.name = 'mat-03-root';
 
-    /* ---------------- 工位 ---------------- */
-    const station = createWorkStation({
-      platformWidth: 6.8,
-      platformDepth: 3.6,
-      benchWidth: 4.7,
-      benchDepth: 0.9,
-      benchHeight: 0.85,
-      benchX: 0,
-      benchZ: -1.05,
+    /* ---------------- 液体の自発光材質（容器ごとに独立 → 混用時に一括で濁った色へ） ---------------- */
+    const liquidMats: Record<FluidKey, THREE.MeshStandardMaterial> = {
+      llc: createGlowMaterial(0x4fb3e8, 0.55, { opacity: 0.86, transparent: true }),
+      brake: createGlowMaterial(0xf0a83c, 0.55, { opacity: 0.86, transparent: true }),
+      atf: createGlowMaterial(0xe4564a, 0.55, { opacity: 0.86, transparent: true }),
+      psf: createGlowMaterial(0xd48bff, 0.55, { opacity: 0.86, transparent: true }),
+      electrolyte: createGlowMaterial(0xcfe8f0, 0.55, { opacity: 0.86, transparent: true }),
+      washer: createGlowMaterial(0x6fe0c0, 0.55, { opacity: 0.86, transparent: true }),
+    };
+    const liquidMaterials: Record<string, THREE.Material> = {};
+    for (const fluid of FLUIDS) liquidMaterials[`fluid_${fluid.key}`] = liquidMats[fluid.key];
+
+    /* ---------------- Sculta 模型：工位 + 6 種の液体容器（台面の並びは固定） ---------------- */
+    const bindings: Record<string, string | ScultaPartBinding> = {};
+    FLUIDS.forEach((fluid, index) => {
+      const isTank = fluid.shape === 'tank';
+      bindings[`fluid_${fluid.key}`] = fluid.key;
+      bindings[`${isTank ? 'tank' : 'bottle'}_${fluid.key}_liquid`] = {
+        pivot: [SLOT_DX[index], 0.85 + (isTank ? 0.025 : 0.02), -1.05 + SLOT_DZ],
+        noPartId: true,
+      };
+      bindings[`${isTank ? 'tank' : 'bottle'}_${fluid.key}_band`] = { noPartId: true };
     });
-    root.add(station.group);
-    root.add(createBackWall({ width: 7.0, height: 3.0, position: [0, 1.5, -2.1] }));
 
-    /* ---------------- 6種類の液体容器 ---------------- */
+    const model = await loadScultaModel('mat-03', {
+      mats,
+      rootName: 'mat-03-root',
+      materials: liquidMaterials,
+      bindings,
+      hotspots: ctx.hotspots,
+    });
+    const root = model.root;
+
+    /* ---------------- 每个容器：液体（底部 pivot 缩放）+ 标记环（随液位显隐） ---------------- */
     interface PlacedFluid {
-      handle: ReturnType<typeof createFluidContainer>;
-      color: number;
+      spec: FluidSpec;
+      liquid: THREE.Object3D;
+      band: THREE.Object3D;
+      maxHeight: number;
       x: number;
       z: number;
     }
-    const placed: PlacedFluid[] = [];
-    FLUIDS.forEach((fluid, index) => {
-      const spot = benchPoint(station, SLOT_DX[index], SLOT_DZ);
-      const handle =
-        fluid.shape === 'tank'
-          ? createFluidContainer({
-              shape: 'tank',
-              width: 0.4,
-              depth: 0.32,
-              height: 0.5,
-              shellMaterial: mats.glass,
-              color: fluid.color,
-              level: 0.7,
-              name: `${fluid.key}-tank`,
-            })
-          : createFluidContainer({
-              shape: 'bottle',
-              radius: 0.14,
-              height: 0.44,
-              shellMaterial: mats.glass,
-              color: fluid.color,
-              level: 0.7,
-              name: `${fluid.key}-bottle`,
-            });
-      handle.group.position.set(spot[0], spot[1], spot[2]);
-      setPartId(handle.group, fluid.key);
-      root.add(handle.group);
-      placed.push({ handle, color: fluid.color, x: spot[0], z: spot[2] });
+    const placed: PlacedFluid[] = FLUIDS.map((fluid, index) => {
+      const isTank = fluid.shape === 'tank';
+      const prefix = `${isTank ? 'tank' : 'bottle'}_${fluid.key}`;
+      return {
+        spec: fluid,
+        liquid: model.find(`${prefix}_liquid`),
+        band: model.find(`${prefix}_band`),
+        // 液体は unit-height（底部 pivot からスケール）→ 満量時の高さ
+        maxHeight: isTank ? 0.5 * 0.9 : 0.44 * 0.74 * 0.94,
+        x: SLOT_DX[index],
+        z: -1.05 + SLOT_DZ,
+      };
     });
 
-    /* ---------------- 選択マーカー（選んだ液体の上のランプ） ---------------- */
+    const setColor = (item: PlacedFluid, color: number): void => {
+      for (const obj of [item.liquid, item.band]) {
+        obj.traverse((o) => {
+          const mesh = o as THREE.Mesh;
+          if (!mesh.isMesh) return;
+          forEachMaterial(mesh, (material) => {
+            const std = material as THREE.MeshStandardMaterial;
+            if (std.color) std.color.setHex(color);
+            if (std.emissive) std.emissive.setHex(color);
+          });
+        });
+      }
+    };
+
+    /* ---------------- 選択マーカー（選んだ液体の上で光るランプ；three.js 側の動的効果） ---------------- */
     const marker = createLamp({ color: 0x58c4dc, radius: 0.07, on: true, position: [0, 1.6, -1.05] });
     root.add(marker.group);
 
-    /* ---------------- 説明板 + 液量ゲージ ---------------- */
+    /* ---------------- 説明板 + 液量ゲージ（CanvasTexture，動的読み取り） ---------------- */
     const board = createReadoutBoard({
       title: FLUIDS[0].plateTitle,
       lines: FLUIDS[0].plateLines,
@@ -339,8 +359,7 @@ const scene: SceneDefinition = defineScene({
       canvasHeight: 300,
       titleSize: 28,
       fontSize: 22,
-      post: true,
-      postMaterial: mats.steelDark,
+      post: false,
     });
     setPartId(board.group, 'mix');
     root.add(board.group);
@@ -374,8 +393,9 @@ const scene: SceneDefinition = defineScene({
       const level = clamp01(Number(params.level ?? 70) / 100);
 
       for (const item of placed) {
-        item.handle.setLevel(level);
-        item.handle.fade(level);
+        item.liquid.visible = level > 0.002;
+        item.liquid.scale.set(1, Math.max(0.001, item.maxHeight * level), 1);
+        item.band.visible = level > 0.02;
       }
       levelGauge.update(level * 100);
 
@@ -390,11 +410,11 @@ const scene: SceneDefinition = defineScene({
         if (mix) {
           board.setText(MIX_TITLE, MIX_LINES);
           board.setLamp('red');
-          for (const item of placed) item.handle.setColor(MIX_COLOR);
+          for (const item of placed) setColor(item, MIX_COLOR);
         } else {
           board.setText(spec.plateTitle, spec.plateLines);
           board.setLamp('cyan');
-          for (const item of placed) item.handle.setColor(item.color);
+          for (const item of placed) setColor(item, item.spec.color);
         }
       }
     };
@@ -407,7 +427,9 @@ const scene: SceneDefinition = defineScene({
       dispose(): void {
         levelGauge.dispose();
         board.dispose();
+        marker.material.dispose();
         disposeMaterials(mats);
+        for (const fluid of FLUIDS) liquidMats[fluid.key].dispose();
         disposeObject(root);
       },
     };

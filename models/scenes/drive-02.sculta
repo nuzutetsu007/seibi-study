@@ -1,0 +1,158 @@
+# drive-02 トランスミッションとプロペラ・シャフト（Sculta-Pipe）
+# 坐标约定：sculta x = three.x, sculta y = -three.z, sculta z = three.y（单位：米）
+# 変速機の軸 = three Z（= sculta -Y）。歯車はすべて three XY 平面（= sculta XZ 平面）。
+# 動的件（three.js 側で pivot Group を回す/摺動させる）：
+#   input_shaft / output_shaft / gear_out_* / gear_idler / synchromesh_* / shift_fork_* /
+#   universal_joint_* / propeller_shaft_*（自転）
+
+def at3(x, y, z) = (x, -z, y)
+def bx(tx, ty, tz, x, y, z) = box(tx, tz, ty, at=at3(x, y, z))
+
+def m_steel(p) = p | mat("steel", color=(0.604, 0.651, 0.698), metallic=0.85, roughness=0.35)
+def m_steel_dark(p) = p | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+def m_cast_iron(p) = p | mat("castIron", color=(0.290, 0.318, 0.357), metallic=0.5, roughness=0.75)
+def m_aluminum(p) = p | mat("aluminum", color=(0.761, 0.792, 0.827), metallic=0.9, roughness=0.28)
+def m_chrome(p) = p | mat("chrome", color=(0.875, 0.902, 0.933), metallic=0.95, roughness=0.15)
+def m_copper(p) = p | mat("copper", color=(0.753, 0.478, 0.227), metallic=0.9, roughness=0.35)
+def m_plastic(p) = p | mat("plastic", color=(0.165, 0.188, 0.22), metallic=0.15, roughness=0.7)
+def m_floor(p) = p | mat("floor", color=(0.078, 0.102, 0.133), metallic=0.25, roughness=0.85)
+
+# ---------------- レイアウト ----------------
+SH_IN = 1.22
+SH_OUT = 0.76
+CDIST = 0.46
+CASE_Z = -1.1
+GH = 0.12
+SYNC_R = 0.11
+
+def gmod(ti, to) = 2 * CDIST / (ti + to)
+def gr_in(ti, to) = gmod(ti, to) * ti / 2
+def gr_out(ti, to) = gmod(ti, to) * to / 2
+# three XY 平面の歯車（歯車軸 = three Z = sculta Y）
+def gear_xy(teeth, r, h, x, y, z) = gear(teeth, m=2 * r / (teeth + 2), h=h, bore=r * 0.16) | rot(90, 0, 0) | move(x, -z, y)
+
+# ---------------- 工位地板 ----------------
+platform = m_floor(bx(4.6, 0.12, 6.4, 0, -0.06, 0.5))
+
+# ---------------- 入力軸（変速機軸 = three Z） ----------------
+shaft_body = m_steel_dark(cyl(0.07, 2.0, segs=14, axis=y, at=at3(0, SH_IN, CASE_Z)))
+g_in_R = m_steel(gear_xy(21, gr_in(21, 8), GH, 0, SH_IN, -1.9))
+g_in_1 = m_steel(gear_xy(21, gr_in(21, 6), GH, 0, SH_IN, -1.52))
+g_in_2 = m_steel(gear_xy(21, gr_in(21, 10), GH, 0, SH_IN, -1.14))
+g_in_3 = m_steel(gear_xy(21, gr_in(21, 15), GH, 0, SH_IN, -0.76))
+g_in_4 = m_steel(gear_xy(20, gr_in(20, 20), GH, 0, SH_IN, -0.38))
+group("input_shaft", ["shaft_body", "g_in_R", "g_in_1", "g_in_2", "g_in_3", "g_in_4"])
+
+# ---------------- 出力軸 ----------------
+shaft_body_out = m_steel_dark(cyl(0.075, 2.1, segs=14, axis=y, at=at3(0, SH_OUT, CASE_Z)))
+output_flange = m_aluminum(bx(0.16, 0.16, 0.05, 0, SH_OUT, -0.1))
+group("output_shaft", ["shaft_body_out", "output_flange"])
+
+# ---------------- 出力軸上の歯車（空転） ----------------
+g_out_R = m_copper(gear_xy(8, gr_out(21, 8), GH, 0, SH_OUT, -1.9))
+g_out_1 = m_copper(gear_xy(6, gr_out(21, 6), GH, 0, SH_OUT, -1.52))
+g_out_2 = m_copper(gear_xy(10, gr_out(21, 10), GH, 0, SH_OUT, -1.14))
+g_out_3 = m_copper(gear_xy(15, gr_out(21, 15), GH, 0, SH_OUT, -0.76))
+g_out_4 = m_copper(gear_xy(20, gr_out(20, 20), GH, 0, SH_OUT, -0.38))
+
+# リバース・アイドラ（入力側・出力側の両方に噛み合う）
+_ID_R = gr_out(21, 8)
+_ID_D1 = gr_in(21, 8) + _ID_R
+_ID_D2 = gr_out(21, 8) + _ID_R
+_ID_Y = (_ID_D1 * _ID_D1 - _ID_D2 * _ID_D2 - SH_IN * SH_IN + SH_OUT * SH_OUT) / (2 * (SH_OUT - SH_IN))
+_ID_X = sqrt(abs(_ID_D1 * _ID_D1 - (_ID_Y - SH_IN) * (_ID_Y - SH_IN)))
+g_idler = m_copper(gear_xy(8, _ID_R, GH, _ID_X, _ID_Y, -1.9))
+
+# ---------------- シンクロメッシュ（1-2 速 / 3-4 速） ----------------
+SYNC1_Z = (-1.52 + -1.14) / 2
+SYNC2_Z = (-0.76 + -0.38) / 2
+
+_skey = box(0.05, 0.084, 0.03) | mat("chrome", color=(0.875, 0.902, 0.933), metallic=0.95, roughness=0.15)
+inst(_skey, at=[(0.11 * cos(2 * pi * i / 3 + pi / 2), -SYNC1_Z, SH_OUT + 0.11 * sin(2 * pi * i / 3 + pi / 2)) for i in range(3)], rot=[(0, -(360 * i / 3 + 90), 0) for i in range(3)], group="synchromesh_a", name="sync_key_a")
+s1_sleeve = m_steel_dark(pipe(SYNC_R, SYNC_R - 0.012, 0.14, segs=18) | rot(90, 0, 0) | move(0, -SYNC1_Z, SH_OUT))
+s1_hub = m_steel(cyl(SYNC_R * 0.58, 0.196, segs=16, axis=y, at=at3(0, SH_OUT, SYNC1_Z)))
+s1_ring_a = m_copper(cone(SYNC_R * 0.5, SYNC_R * 0.72, 0.045, segs=16, axis=y, at=at3(0, SH_OUT, SYNC1_Z + 0.10)))
+s1_ring_b = m_copper(cone(SYNC_R * 0.5, SYNC_R * 0.72, 0.045, segs=16, axis=y, at=at3(0, SH_OUT, SYNC1_Z - 0.10)))
+group("synchromesh_a", ["s1_sleeve", "s1_hub", "s1_ring_a", "s1_ring_b"])
+
+inst(_skey, at=[(0.11 * cos(2 * pi * i / 3 + pi / 2), -SYNC2_Z, SH_OUT + 0.11 * sin(2 * pi * i / 3 + pi / 2)) for i in range(3)], rot=[(0, -(360 * i / 3 + 90), 0) for i in range(3)], group="synchromesh_b", name="sync_key_b")
+s2_sleeve = m_steel_dark(pipe(SYNC_R, SYNC_R - 0.012, 0.14, segs=18) | rot(90, 0, 0) | move(0, -SYNC2_Z, SH_OUT))
+s2_hub = m_steel(cyl(SYNC_R * 0.58, 0.196, segs=16, axis=y, at=at3(0, SH_OUT, SYNC2_Z)))
+s2_ring_a = m_copper(cone(SYNC_R * 0.5, SYNC_R * 0.72, 0.045, segs=16, axis=y, at=at3(0, SH_OUT, SYNC2_Z + 0.10)))
+s2_ring_b = m_copper(cone(SYNC_R * 0.5, SYNC_R * 0.72, 0.045, segs=16, axis=y, at=at3(0, SH_OUT, SYNC2_Z - 0.10)))
+group("synchromesh_b", ["s2_sleeve", "s2_hub", "s2_ring_a", "s2_ring_b"])
+
+# ---------------- シフト・フォーク（滑套の上に載る） ----------------
+FORK_Y = SH_OUT + SYNC_R + 0.05
+f1_base = m_steel(bx(0.38, 0.05, 0.07, 0, FORK_Y, SYNC1_Z))
+f1_stem = m_steel(bx(0.05, 0.22, 0.05, 0, FORK_Y + 0.11, SYNC1_Z))
+f1_prong_0 = m_steel(bx(0.045, 0.14, 0.06, -0.16, FORK_Y - 0.07, SYNC1_Z))
+f1_prong_1 = m_steel(bx(0.045, 0.14, 0.06, 0.16, FORK_Y - 0.07, SYNC1_Z))
+f1_knob = m_steel_dark(bx(0.09, 0.09, 0.09, 0, FORK_Y + 0.26, SYNC1_Z))
+group("shift_fork_a", ["f1_base", "f1_stem", "f1_prong_0", "f1_prong_1", "f1_knob"])
+
+f2_base = m_steel(bx(0.38, 0.05, 0.07, 0, FORK_Y, SYNC2_Z))
+f2_stem = m_steel(bx(0.05, 0.22, 0.05, 0, FORK_Y + 0.11, SYNC2_Z))
+f2_prong_0 = m_steel(bx(0.045, 0.14, 0.06, -0.16, FORK_Y - 0.07, SYNC2_Z))
+f2_prong_1 = m_steel(bx(0.045, 0.14, 0.06, 0.16, FORK_Y - 0.07, SYNC2_Z))
+f2_knob = m_steel_dark(bx(0.09, 0.09, 0.09, 0, FORK_Y + 0.26, SYNC2_Z))
+group("shift_fork_b", ["f2_base", "f2_stem", "f2_prong_0", "f2_prong_1", "f2_knob"])
+
+# 変速器支座
+transmission_stand = m_plastic(bx(0.5, 0.5, 0.42, 0, 0.25, CASE_Z))
+
+# ---------------- ユニバーサル・ジョイント（半径 0.11） ----------------
+def uj(tag, x, y, z) = cyl(0.11, 0.05, segs=16, axis=y, at=at3(x, y, z))
+uj1_flange_a = m_steel_dark(cyl(0.11, 0.05, segs=16, axis=y, at=at3(0, SH_OUT, -0.02 + 0.085)))
+uj1_flange_b = m_steel_dark(cyl(0.11, 0.05, segs=16, axis=y, at=at3(0, SH_OUT, -0.02 - 0.085)))
+uj1_spider_y = m_chrome(bx(0.165, 0.0462, 0.05, 0, SH_OUT, -0.02))
+uj1_spider_x = m_chrome(bx(0.0462, 0.165, 0.05, 0, SH_OUT, -0.02))
+uj1_cap_0 = m_steel(cyl(0.0242, 0.1, segs=8, axis=y, at=at3(0.0748, SH_OUT, -0.02)))
+uj1_cap_1 = m_steel(cyl(0.0242, 0.1, segs=8, axis=y, at=at3(-0.0748, SH_OUT, -0.02)))
+uj1_cap_2 = m_steel(cyl(0.0242, 0.1, segs=8, axis=y, at=at3(0, SH_OUT + 0.0748, -0.02)))
+uj1_cap_3 = m_steel(cyl(0.0242, 0.1, segs=8, axis=y, at=at3(0, SH_OUT - 0.0748, -0.02)))
+group("universal_joint", ["uj1_flange_a", "uj1_flange_b", "uj1_spider_y", "uj1_spider_x", "uj1_cap_0", "uj1_cap_1", "uj1_cap_2", "uj1_cap_3"])
+
+uj2_flange_a = m_steel_dark(cyl(0.11, 0.05, segs=16, axis=y, at=at3(0, 0.54, 2.76 + 0.085)))
+uj2_flange_b = m_steel_dark(cyl(0.11, 0.05, segs=16, axis=y, at=at3(0, 0.54, 2.76 - 0.085)))
+uj2_spider_y = m_chrome(bx(0.165, 0.0462, 0.05, 0, 0.54, 2.76))
+uj2_spider_x = m_chrome(bx(0.0462, 0.165, 0.05, 0, 0.54, 2.76))
+uj2_cap_0 = m_steel(cyl(0.0242, 0.1, segs=8, axis=y, at=at3(0.0748, 0.54, 2.76)))
+uj2_cap_1 = m_steel(cyl(0.0242, 0.1, segs=8, axis=y, at=at3(-0.0748, 0.54, 2.76)))
+uj2_cap_2 = m_steel(cyl(0.0242, 0.1, segs=8, axis=y, at=at3(0, 0.54 + 0.0748, 2.76)))
+uj2_cap_3 = m_steel(cyl(0.0242, 0.1, segs=8, axis=y, at=at3(0, 0.54 - 0.0748, 2.76)))
+group("universal_joint_b", ["uj2_flange_a", "uj2_flange_b", "uj2_spider_y", "uj2_spider_x", "uj2_cap_0", "uj2_cap_1", "uj2_cap_2", "uj2_cap_3"])
+
+# ---------------- プロペラ・シャフト（2 本、自転マーカー付き） ----------------
+# A: three (0,0.76,0.08) -> (0,0.665,1.06)
+_A_DY = 0.665 - 0.76
+_A_DZ = 1.06 - 0.08
+_A_L = sqrt(_A_DY * _A_DY + _A_DZ * _A_DZ)
+_A_TH = atan2(_A_DZ, _A_DY) * 180 / pi
+_A_MY = (0.76 + 0.665) / 2
+_A_MZ = (0.08 + 1.06) / 2
+prop_a_body = m_steel(cyl(0.055, _A_L, segs=12) | rot(_A_TH, 0, 0) | move(0, -_A_MZ, _A_MY))
+prop_a_mark_0 = m_aluminum(box(0.1, 0.03, 0.03) | rot(_A_TH, 0, 0) | move(0.06, -(_A_MZ + 0.35 * _A_DZ / _A_L), _A_MY + 0.35 * _A_DY / _A_L))
+prop_a_mark_1 = m_aluminum(box(0.1, 0.03, 0.03) | rot(_A_TH, 0, 0) | move(-0.06, -(_A_MZ - 0.35 * _A_DZ / _A_L), _A_MY - 0.35 * _A_DY / _A_L))
+group("propeller_shaft_a", ["prop_a_body", "prop_a_mark_0", "prop_a_mark_1"])
+
+# B: three (0,0.655,1.24) -> (0,0.54,2.68)
+_B_DY = 0.54 - 0.655
+_B_DZ = 2.68 - 1.24
+_B_L = sqrt(_B_DY * _B_DY + _B_DZ * _B_DZ)
+_B_TH = atan2(_B_DZ, _B_DY) * 180 / pi
+_B_MY = (0.655 + 0.54) / 2
+_B_MZ = (1.24 + 2.68) / 2
+prop_b_body = m_steel(cyl(0.055, _B_L, segs=12) | rot(_B_TH, 0, 0) | move(0, -_B_MZ, _B_MY))
+prop_b_mark_0 = m_aluminum(box(0.1, 0.03, 0.03) | rot(_B_TH, 0, 0) | move(0.06, -(_B_MZ + 0.35 * _B_DZ / _B_L), _B_MY + 0.35 * _B_DY / _B_L))
+prop_b_mark_1 = m_aluminum(box(0.1, 0.03, 0.03) | rot(_B_TH, 0, 0) | move(-0.06, -(_B_MZ - 0.35 * _B_DZ / _B_L), _B_MY - 0.35 * _B_DY / _B_L))
+group("propeller_shaft_b", ["prop_b_body", "prop_b_mark_0", "prop_b_mark_1"])
+
+# ---------------- センタ・ベアリング（three (0, 0.66, 1.15)） ----------------
+cb_ring = m_steel(torus(0.0864, 0.048, segs=22) | rot(90, 0, 0) | move(0, -1.15, 0.66))
+cb_hub = m_steel_dark(cyl(0.06, 0.14, segs=14, axis=y, at=at3(0, 0.66, 1.15)))
+cb_base = m_steel_dark(bx(0.312, 0.05, 0.18, 0, 0.66 - 0.114, 1.15))
+cb_leg_0 = m_steel_dark(bx(0.05, 0.132, 0.18, -0.15, 0.66 - 0.054, 1.15))
+cb_leg_1 = m_steel_dark(bx(0.05, 0.132, 0.18, 0.15, 0.66 - 0.054, 1.15))
+group("center_bearing", ["cb_ring", "cb_hub", "cb_base", "cb_leg_0", "cb_leg_1"])
+center_bearing_stand = m_plastic(bx(0.09, 0.62, 0.09, 0, 0.31, 1.15))

@@ -8,23 +8,26 @@
  */
 import * as THREE from 'three';
 import {
-  createBattery,
-  createBench,
-  createContainer,
+  createLamp,
   createMaterials,
   createPlate,
   defineScene,
   disposeMaterials,
   disposeObject,
+  loadScultaModel,
   setPartId,
+  type SceneBuildContext,
   type SceneDefinition,
   type SceneInstance,
   type SceneParams,
 } from '../../kit';
-import { createCarShell, createLift, createWorkshop, liftTravel, workshopWallZ } from './inspect-a/workshop';
 
-const WORKSHOP = { width: 9, depth: 7, wallHeight: 3 };
-const WALL_Z = workshopWallZ(WORKSHOP);
+/** 后墙所在 z（与 models/scenes/inspect-01.sculta 一致） */
+const WALL_Z = -3.2;
+/** 举升机中心与最大举升行程 */
+const LIFT_X = 0.6;
+const LIFT_Z = 0.2;
+const LIFT_TRAVEL = 0.9;
 
 const scene: SceneDefinition = defineScene({
   id: 'inspect-01',
@@ -190,74 +193,54 @@ const scene: SceneDefinition = defineScene({
     },
   ],
 
-  build(): SceneInstance {
+  async build(ctx: SceneBuildContext): Promise<SceneInstance> {
     const mats = createMaterials();
-    const root = new THREE.Group();
-    root.name = 'inspect-01-root';
-
-    /* ---------------- 车间 + 举升机 + 整车 ---------------- */
-    root.add(createWorkshop(mats, WORKSHOP));
-
-    const LIFT_X = 0.6;
-    const LIFT_Z = 0.2;
-    const lift = createLift(mats);
-    lift.group.position.set(LIFT_X, 0, LIFT_Z);
-    root.add(lift.group);
-
-    const car = createCarShell(mats);
-    car.group.position.set(LIFT_X, 0, LIFT_Z);
-    setPartId(car.frontLeftWheel, 'tire');
-    setPartId(car.headlight, 'lights');
-    root.add(car.group);
-
-    /* ---------------- 工作台 + 日常点检物品 ---------------- */
-    const bench = createBench({ width: 2.9, depth: 0.8, height: 0.85 });
-    bench.position.set(-2.3, 0, -2.7);
-    root.add(bench);
-    const BENCH_Y = 0.86;
-
-    const oil = createContainer({
-      shape: 'bottle',
-      radius: 0.13,
-      height: 0.42,
-      shellMaterial: mats.steelDark,
-      liquidColor: 0xf5a524,
-      level: 0.55,
+    /** 车身漆面（Sculta 材质名 car_body） */
+    const carBodyMat = new THREE.MeshStandardMaterial({
+      color: 0x2f6f8f,
+      metalness: 0.45,
+      roughness: 0.5,
     });
-    oil.group.position.set(-2.55, BENCH_Y, -2.7);
-    setPartId(oil.group, 'oil-level');
-    root.add(oil.group);
 
-    const coolant = createContainer({
-      shape: 'drum',
-      radius: 0.17,
-      height: 0.34,
-      shellMaterial: mats.darkMetal,
-      liquidColor: 0x4fb3e8,
-      level: 0.7,
+    /* ---------------- Sculta 模型：车间 + 举升机 + 整车 + 工作台 + 点检物品 ---------------- */
+    const model = await loadScultaModel('inspect-01', {
+      mats,
+      rootName: 'inspect-01-root',
+      materials: { car_body: carBodyMat },
+      autoBindHotspots: false,
+      bindings: {
+        lift_carriage: { pivot: [LIFT_X, 0.12, LIFT_Z], noPartId: true },
+        car: { pivot: [LIFT_X, 0, LIFT_Z], noPartId: true },
+        tire_0: 'tire',
+        oil_container: 'oil-level',
+        coolant_container: 'coolant',
+        washer_container: 'washer',
+        battery: 'battery',
+      },
+      hotspots: ctx.hotspots,
     });
-    coolant.group.position.set(-1.95, BENCH_Y, -2.7);
-    setPartId(coolant.group, 'coolant');
-    root.add(coolant.group);
+    const root = model.root;
 
-    const washer = createContainer({
-      shape: 'bottle',
-      radius: 0.11,
-      height: 0.38,
-      shellMaterial: mats.plastic,
-      liquidColor: 0x8fd4e8,
-      level: 0.5,
-    });
-    washer.group.position.set(-1.35, BENCH_Y, -2.7);
-    setPartId(washer.group, 'washer');
-    root.add(washer.group);
+    const carriage = model.find('lift_carriage');
+    const car = model.find('car');
 
-    const battery = createBattery({ width: 0.46, height: 0.3, depth: 0.26 });
-    battery.position.set(-3.2, BENCH_Y, -2.7);
-    setPartId(battery, 'battery');
-    root.add(battery);
+    /* ---------------- 灯火装置（动态灯泡，挂在 car 组下随车升降） ---------------- */
+    const headlight = createLamp({ color: 0xfff0c0, radius: 0.085, on: false });
+    headlight.group.position.set(1.56, 0.72, 0.48);
+    car.add(headlight.group);
+    setPartId(headlight.group, 'lights');
+    const headlightR = createLamp({ color: 0xfff0c0, radius: 0.085, on: false });
+    headlightR.group.position.set(1.56, 0.72, -0.48);
+    car.add(headlightR.group);
+    const tailL = createLamp({ color: 0xff4d4d, radius: 0.06, on: false });
+    tailL.group.position.set(-1.58, 0.72, 0.5);
+    car.add(tailL.group);
+    const tailR = createLamp({ color: 0xff4d4d, radius: 0.06, on: false });
+    tailR.group.position.set(-1.58, 0.72, -0.5);
+    car.add(tailR.group);
+    const lamps = [headlight, headlightR, tailL, tailR];
 
-    /* ---------------- 墙上的说明板 ---------------- */
+    /* ---------------- 墙上的说明板（CanvasTexture，动态） ---------------- */
     const recordPlate = createPlate({
       title: '点検整備記録簿',
       lines: ['A 調整　× 交換', 'L 給油　C 清掃', '△ 修理　T 締付'],
@@ -282,15 +265,16 @@ const scene: SceneDefinition = defineScene({
     let lastMode = '';
 
     const update = (dt: number, _elapsed: number, params: SceneParams): void => {
-      // 举升机（平滑跟随滑块）
+      // 举升机（平滑跟随滑块）：滑台与整车同步升降
       const targetLift = Math.min(1, Math.max(0, Number(params.lift ?? 0) / 100));
       currentLift += (targetLift - currentLift) * Math.min(1, dt * 4);
       if (Math.abs(targetLift - currentLift) < 0.002) currentLift = targetLift;
-      lift.setLift(currentLift);
-      car.group.position.y = currentLift * liftTravel;
+      carriage.position.set(LIFT_X, 0.12 + currentLift * LIFT_TRAVEL, LIFT_Z);
+      car.position.set(LIFT_X, currentLift * LIFT_TRAVEL, LIFT_Z);
 
       // 灯光装置
-      car.setLights(Boolean(params.engineOn));
+      const lightsOn = Boolean(params.engineOn);
+      for (const lamp of lamps) lamp.setOn(lightsOn);
 
       // 说明板随点检种类变化
       const mode = String(params.mode ?? 'daily');

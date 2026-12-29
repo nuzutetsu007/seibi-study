@@ -5,32 +5,19 @@
  * 外加离合器踏板。`pedal` 决定分离轴承的行程：踩下 → 膜片弹簧被推 → 离合器片离开飞轮 → 切断动力。
  * 所有结论都来自单元正文（接合/切断、遊び过大/过小、半离合打滑）。
  */
-import * as THREE from 'three';
 import {
   createGauge,
   createMaterials,
   createPlate,
-  createPlatform,
-  createBoxMesh,
-  createCylinderMesh,
   defineScene,
   disposeMaterials,
   disposeObject,
-  setPartId,
+  loadScultaModel,
   type PlateLamp,
   type SceneDefinition,
   type SceneInstance,
   type SceneParams,
 } from '../../kit';
-import {
-  createClutchDisc,
-  createDiaphragmSpring,
-  createFlywheel,
-  createPressurePlate,
-  createReleaseBearing,
-  createShaft,
-  axisRotation,
-} from './drive/parts';
 
 /* 传动轴方向（装配体局部 +Z → 世界 +X）上的关键位置 */
 const FLYWHEEL_Z = -0.55;
@@ -193,97 +180,35 @@ const scene: SceneDefinition = defineScene({
     },
   ],
 
-  build(): SceneInstance {
+  async build(ctx): Promise<SceneInstance> {
     const mats = createMaterials();
-    const root = new THREE.Group();
-    root.name = 'drive-01-root';
 
-    root.add(createPlatform({ width: 4.4, depth: 3.2 }));
-
-    /* ---------------- 离合器总成（局部 +Z = 世界 +X，即传动轴方向） ---------------- */
-    const asm = new THREE.Group();
-    asm.name = 'clutch-assembly';
-    asm.position.set(0, 1.05, 0);
-    asm.rotation.y = Math.PI / 2; // 局部 +Z → 世界 +X
-    root.add(asm);
-
-    const flywheel = createFlywheel(mats, { radius: 0.4, thickness: 0.1, teeth: 30 });
-    flywheel.position.z = FLYWHEEL_Z;
-    setPartId(flywheel, 'flywheel');
-    asm.add(flywheel);
-
-    const disc = createClutchDisc(mats, { radius: 0.36, thickness: 0.04, springs: 6 });
-    disc.position.z = DISC_ENGAGED_Z;
-    setPartId(disc, 'clutch-disc');
-    // 两面摩擦衬片单独作为热点（拾取 / 标注只看摩擦面）
-    for (const child of disc.children) {
-      if (child.name === 'clutch-facing') setPartId(child, 'clutch-facing');
-    }
-    asm.add(disc);
-
-    const pressure = createPressurePlate(mats, { radius: 0.38, thickness: 0.08 });
-    pressure.position.z = -0.34;
-    setPartId(pressure, 'pressure-plate');
-    asm.add(pressure);
-
-    const diaphragm = createDiaphragmSpring(mats, { radius: 0.36, fingers: 12 });
-    diaphragm.position.z = -0.285;
-    setPartId(diaphragm, 'diaphragm-spring');
-    asm.add(diaphragm);
-
-    const release = createReleaseBearing(mats, { radius: 0.13 });
-    release.position.z = BEARING_REST_Z;
-    setPartId(release, 'release-bearing');
-    asm.add(release);
-
-    // 变速器输入轴（由离合器片经花键带动）
-    const inputShaft = createShaft({
-      length: 1.45,
-      radius: 0.07,
-      axis: 'z',
-      material: mats.steelDark,
-      name: 'input-shaft',
+    /* ---------------- Sculta 模型：地板 + 离合器总成 + 踏板 ---------------- */
+    const model = await loadScultaModel('drive-01', {
+      mats,
+      rootName: 'drive-01-root',
+      bindings: {
+        flywheel: { partId: 'flywheel', pivot: [FLYWHEEL_Z, 1.05, 0] },
+        clutch_disc: { partId: 'clutch-disc', pivot: [DISC_ENGAGED_Z, 1.05, 0] },
+        clutch_facing: 'clutch-facing',
+        clutch_facing_b: 'clutch-facing',
+        pressure_plate: { partId: 'pressure-plate', pivot: [-0.34, 1.05, 0] },
+        diaphragm_spring: { partId: 'diaphragm-spring', pivot: [-0.285, 1.05, 0] },
+        release_bearing: { partId: 'release-bearing', pivot: [BEARING_REST_Z, 1.05, 0] },
+        input_shaft: { noPartId: true, pivot: [0, 1.05, 0] },
+        clutch_pedal: { partId: 'clutch-pedal', pivot: [-0.62, 0.82, 0.95] },
+      },
+      hotspots: ctx.hotspots,
     });
-    inputShaft.position.z = 0.42; // 局部 -0.3 … +1.15
-    asm.add(inputShaft);
-    // 输入轴上的花键毂（让转动看得出来）
-    for (const z of [0.1, 0.55, 1.0]) {
-      const collar = createCylinderMesh(0.1, 0.1, 0.05, mats.steel, {
-        rotation: axisRotation('z'),
-        radialSegments: 8,
-        position: [0, 0, z],
-        name: 'collar',
-      });
-      inputShaft.add(collar);
-    }
-    // 变速器壳体（示意，剖面）
-    const caseShell = createCylinderMesh(0.36, 0.36, 0.5, mats.cutaway, {
-      rotation: axisRotation('z'),
-      radialSegments: 20,
-      openEnded: true,
-      position: [0, 0, 0.9],
-      name: 'transmission-case',
-    });
-    asm.add(caseShell);
+    const root = model.root;
 
-    /* ---------------- 离合器踏板（世界坐标，绕 Z 轴摆动） ---------------- */
-    const pedal = new THREE.Group();
-    pedal.name = 'clutch-pedal';
-    pedal.position.set(-0.62, 0.82, 0.95);
-    pedal.add(
-      createBoxMesh([0.05, 0.46, 0.05], mats.steelDark, { position: [0, -0.23, 0], name: 'pedal-arm' }),
-      createBoxMesh([0.2, 0.13, 0.06], mats.rubber, { position: [0.02, -0.47, 0.02], name: 'pedal-pad' }),
-      createBoxMesh([0.16, 0.1, 0.16], mats.plastic, { position: [0, 0.02, -0.04], name: 'pedal-bracket' }),
-    );
-    setPartId(pedal, 'clutch-pedal');
-    root.add(pedal);
-    // 踏板支架立柱
-    root.add(
-      createBoxMesh([0.1, 0.82, 0.1], mats.plastic, {
-        position: [-0.62, 0.41, 0.85],
-        name: 'pedal-post',
-      }),
-    );
+    const flywheel = model.find('flywheel');
+    const disc = model.find('clutch_disc');
+    const pressure = model.find('pressure_plate');
+    const diaphragm = model.find('diaphragm_spring');
+    const release = model.find('release_bearing');
+    const inputShaft = model.find('input_shaft');
+    const pedal = model.find('clutch_pedal');
 
     /* ---------------- 仪表 / 说明板 ---------------- */
     const gauge = createGauge({
@@ -322,15 +247,16 @@ const scene: SceneDefinition = defineScene({
       enginePhase += dt * engineSpeed;
       discPhase += dt * engineSpeed * (1 - sep);
 
-      flywheel.rotation.z = enginePhase;
-      pressure.rotation.z = enginePhase;
-      diaphragm.rotation.z = enginePhase;
-      disc.rotation.z = discPhase;
-      inputShaft.rotation.z = discPhase;
+      // 总成轴线 = 世界 X（装配体局部 +Z）
+      flywheel.rotation.x = enginePhase;
+      pressure.rotation.x = enginePhase;
+      diaphragm.rotation.x = enginePhase;
+      disc.rotation.x = discPhase;
+      inputShaft.rotation.x = discPhase;
 
       // 分离轴承沿轴向压向膜片弹簧中央；离合器片被释放后离开飞轮
-      release.position.z = BEARING_REST_Z - BEARING_TRAVEL * sep;
-      disc.position.z = DISC_ENGAGED_Z + DISC_TRAVEL * Math.min(1, sep * 1.6);
+      release.position.x = BEARING_REST_Z - BEARING_TRAVEL * sep;
+      disc.position.x = DISC_ENGAGED_Z + DISC_TRAVEL * Math.min(1, sep * 1.6);
       pedal.rotation.z = 0.5 * (pedalPct / 100);
 
       gauge.update((1 - sep) * 100);

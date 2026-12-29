@@ -1,0 +1,168 @@
+# chassis-05 ステアリング装置 — ハンドル → シャフト → ピニオン / ラック → タイロッド → かじ取り車輪
+# 座標：sculta x = three.x, sculta y = -three.z, sculta z = three.y（単位：メートル）
+# 車頭 = three +X、車幅 = three Z（左 = −Z）。
+# three.js 側のバインド：
+#   rack（左右に移動）、pinion（回転）、steering_wheel / steering_shaft（回転・姿勢）、
+#   wheel_l / wheel_r（かじ取り角）、tie_rod_l / tie_rod_r（両端を毎フレーム計算）、
+#   ps_pump / reservoir / hose / ps_motor（助力方式の表示切替）、pump_pulley / motor_shaft（回転）
+
+R = 0.34
+W = 0.2
+AXLE = 0.75
+TRACK = 0.75
+RIM = R * 0.62
+
+def tire(px, py) = cyl(R, W, segs=24, axis=y, at=(px, py, R))
+  | mat("rubber", color=(0.106, 0.122, 0.149), metallic=0.0, roughness=0.95)
+def tread(px, py) = box(R * 0.32, W * 0.86, 0.05)
+  | rot(0, 90, 0) | move(R + 0.008, 0, 0) | pattern_radial(12, r=0, axis=y) | move(px, py, R)
+  | mat("rubber", color=(0.106, 0.122, 0.149), metallic=0.0, roughness=0.95)
+def sidewall(px, py, dz) = torus(R * 0.8, 0.04, segs=20) | rot(90, 0, 0) | move(px, py + dz, R)
+  | mat("rubber", color=(0.106, 0.122, 0.149), metallic=0.0, roughness=0.95)
+def rim_barrel(px, py) = cyl(RIM, W * 0.8, segs=20, axis=y, at=(px, py, R))
+  | mat("aluminum", color=(0.761, 0.792, 0.827), metallic=0.9, roughness=0.28)
+def rim_lip(px, py) = pipe(RIM * 1.04, RIM * 1.004, W * 0.86, segs=20, axis=y, at=(px, py, R))
+  | mat("chrome", color=(0.875, 0.902, 0.933), metallic=0.95, roughness=0.15)
+def rim_spokes(px, py) = box(RIM * 0.3, W * 0.42, RIM * 0.95)
+  | rot(0, 90, 0) | move(RIM * 0.5, 0, 0) | pattern_radial(5, r=0, axis=y) | rot(0, -30, 0) | move(px, py, R)
+  | mat("aluminum", color=(0.761, 0.792, 0.827), metallic=0.9, roughness=0.28)
+def wheel_hub(px, py) = cyl(R * 0.2, W * 1.04, segs=14, axis=y, at=(px, py, R))
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+def wheel_nuts(px, py, dz) = sphere(R * 0.045, segs=5) | pattern_radial(5, r=RIM * 0.44, axis=y) | move(px, py + dz, R)
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+
+# ---------------- 工位 ----------------
+platform = box(5.4, 3.6, 0.12, at=(0, 0, -0.06))
+  | mat("floor", color=(0.078, 0.102, 0.133), metallic=0.25, roughness=0.85)
+
+# ---------------- 床のグリッド線（元の GridHelper と同じ寸法: 3.6 / 4 区画） ----------------
+floor_grid_z = box(0.006, 3.6, 0.004, at=(-1.8000, 0, 0.004)) | array(5, step=(0.90000, 0, 0))
+  | mat("bench", color=(0.122, 0.153, 0.204), metallic=0.4, roughness=0.6)
+floor_grid_x = box(3.6, 0.006, 0.004, at=(0, -1.8000, 0.004)) | array(5, step=(0, 0.90000, 0))
+  | mat("bench", color=(0.122, 0.153, 0.204), metallic=0.4, roughness=0.6)
+
+# ---------------- 車架（three x = +0.05 ずらす） ----------------
+frame_rail_l = box(2.3, 0.08, 0.08, at=(0.05, 0.43, 0.62))
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+frame_rail_r = box(2.3, 0.08, 0.08, at=(0.05, -0.43, 0.62))
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+frame_cross_0 = box(0.064, 0.86, 0.064, at=(-1.1, 0, 0.62))
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+frame_cross_1 = box(0.064, 0.86, 0.064, at=(0.05, 0, 0.62))
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+frame_cross_2 = box(0.064, 0.86, 0.064, at=(1.2, 0, 0.62))
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+
+# ---------------- ラック & ピニオン ----------------
+rack_housing = box(0.14, 0.34, 0.16, at=(0.02, 0, 0.42))
+  | mat("castIron", color=(0.290, 0.318, 0.357), metallic=0.5, roughness=0.75)
+rack_bracket_l = box(0.1, 0.05, 0.24, at=(0.02, 0.18, 0.53))
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+rack_bracket_r = box(0.1, 0.05, 0.24, at=(0.02, -0.18, 0.53))
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+rack_bar = box(0.07, 1.0, 0.07, at=(0.02, 0, 0.42))
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+rack_teeth = box(0.075, 0.04, 0.018, at=(0.02, 0.44, 0.464)) | array(12, step=(0, -0.08, 0))
+  | mat("steel", color=(0.604, 0.651, 0.698), metallic=0.85, roughness=0.35)
+# ピニオン（歯数 10 / 歯先半径 0.062 / 厚み 0.055。軸は three Y = sculta Z）
+pinion = gear(10, m=0.010333, h=0.055, bore=0.016) | move(0.02, 0, 0.526)
+  | mat("steel", color=(0.604, 0.651, 0.698), metallic=0.85, roughness=0.35)
+joint = cyl(0.035, 0.07, segs=12, axis=y, at=(0.02, 0, 0.582))
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+
+# ---------------- ステアリング・ホイール（ローカル姿勢＝three XY 平面のリング） ----------------
+sw_ring = torus(0.19, 0.022, segs=24) | rot(90, 0, 0) | move(-0.98, 0.42, 1.05)
+  | mat("plastic", color=(0.165, 0.188, 0.22), metallic=0.15, roughness=0.7)
+sw_spoke_0 = box(0.17, 0.02, 0.035) | move(0.09, 0, 0) | move(-0.98, 0.42, 1.05)
+  | mat("plastic", color=(0.165, 0.188, 0.22), metallic=0.15, roughness=0.7)
+sw_spoke_1 = box(0.17, 0.02, 0.035) | rot(0, -120, 0) | move(-0.045, 0, 0.0779) | move(-0.98, 0.42, 1.05)
+  | mat("plastic", color=(0.165, 0.188, 0.22), metallic=0.15, roughness=0.7)
+sw_spoke_2 = box(0.17, 0.02, 0.035) | rot(0, -240, 0) | move(-0.045, 0, -0.0779) | move(-0.98, 0.42, 1.05)
+  | mat("plastic", color=(0.165, 0.188, 0.22), metallic=0.15, roughness=0.7)
+sw_hub = cyl(0.045, 0.06, segs=14, axis=y, at=(-0.98, 0.42, 1.05))
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+
+# ---------------- ステアリング・シャフト（ローカル＝three Y 方向の軸、中心 = 中点） ----------------
+shaft_tube = cyl(0.024, 1.18407, segs=12, axis=z, at=(-0.48, 0.21, 0.8125))
+  | mat("steel", color=(0.604, 0.651, 0.698), metallic=0.85, roughness=0.35)
+shaft_key_a = box(0.075, 0.03, 0.03, at=(-0.46, 0.21, 1.0325))
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+shaft_key_b = box(0.075, 0.03, 0.03, at=(-0.46, 0.21, 0.5925))
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+
+# ---------------- 左右のかじ取り車輪 + ナックルアーム ----------------
+wl_tire = tire(AXLE, TRACK)
+wl_tread = tread(AXLE, TRACK)
+wl_sidewall_outer = sidewall(AXLE, TRACK, -0.08)
+wl_sidewall_inner = sidewall(AXLE, TRACK, 0.08)
+wl_rim_barrel = rim_barrel(AXLE, TRACK)
+wl_rim_lip = rim_lip(AXLE, TRACK)
+wl_rim_spokes = rim_spokes(AXLE, TRACK)
+wl_hub = wheel_hub(AXLE, TRACK)
+wl_nuts_outer = wheel_nuts(AXLE, TRACK, -0.088)
+wl_nuts_inner = wheel_nuts(AXLE, TRACK, 0.088)
+knuckle_arm_l = cyl(0.022, 0.24, segs=10, axis=x, at=(AXLE + 0.12, 0.75, R))
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+
+wr_tire = tire(AXLE, -TRACK)
+wr_tread = tread(AXLE, -TRACK)
+wr_sidewall_outer = sidewall(AXLE, -TRACK, -0.08)
+wr_sidewall_inner = sidewall(AXLE, -TRACK, 0.08)
+wr_rim_barrel = rim_barrel(AXLE, -TRACK)
+wr_rim_lip = rim_lip(AXLE, -TRACK)
+wr_rim_spokes = rim_spokes(AXLE, -TRACK)
+wr_hub = wheel_hub(AXLE, -TRACK)
+wr_nuts_outer = wheel_nuts(AXLE, -TRACK, -0.088)
+wr_nuts_inner = wheel_nuts(AXLE, -TRACK, 0.088)
+knuckle_arm_r = cyl(0.022, 0.24, segs=10, axis=x, at=(AXLE + 0.12, -0.75, R))
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+
+# ---------------- タイロッド（ローカル Y 方向の単位円柱。setRod で伸縮） ----------------
+tie_rod_l = cyl(0.02, 1.0, segs=10, axis=z, at=(0.505, 0.625, 0.38))
+  | mat("chrome", color=(0.875, 0.902, 0.933), metallic=0.95, roughness=0.15)
+tie_rod_r = cyl(0.02, 1.0, segs=10, axis=z, at=(0.505, -0.625, 0.38))
+  | mat("chrome", color=(0.875, 0.902, 0.933), metallic=0.95, roughness=0.15)
+
+# ---------------- 油圧式：ポンプ・プーリ・ブラケット・リザーバ・ホース ----------------
+pump_body = cyl(0.085, 0.08, segs=18, axis=y, at=(-0.36, -0.43, 0.8))
+  | mat("castIron", color=(0.290, 0.318, 0.357), metallic=0.5, roughness=0.75)
+pump_pulley_cyl = cyl(0.055, 0.03, segs=16, axis=y, at=(-0.36, -0.49, 0.8))
+  | mat("steel", color=(0.604, 0.651, 0.698), metallic=0.85, roughness=0.35)
+pump_pulley_mark = box(0.1, 0.016, 0.022, at=(-0.36, -0.51, 0.8))
+  | mat("rubber", color=(0.106, 0.122, 0.149), metallic=0.0, roughness=0.95)
+pump_bracket = box(0.14, 0.12, 0.12, at=(-0.36, -0.43, 0.68))
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+
+reservoir_shell = cyl(0.085, 0.1628, segs=20, axis=z, at=(-0.66, -0.43, 0.7414))
+  | mat("plastic", color=(0.165, 0.188, 0.22), metallic=0.15, roughness=0.7)
+reservoir_shoulder = cone(0.085, 0.0323, 0.0308, segs=20) | move(-0.66, -0.43, 0.8382)
+  | mat("plastic", color=(0.165, 0.188, 0.22), metallic=0.15, roughness=0.7)
+reservoir_neck = cyl(0.0323, 0.0264, segs=16, axis=z, at=(-0.66, -0.43, 0.8668))
+  | mat("plastic", color=(0.165, 0.188, 0.22), metallic=0.15, roughness=0.7)
+reservoir_liquid = cyl(0.0782, 0.0995, segs=20, axis=z, at=(-0.66, -0.43, 0.7298))
+  | mat("oil", color=(0.961, 0.647, 0.141), metallic=0.1, roughness=0.25, emissive=(0.961, 0.647, 0.141), emissive_strength=0.45)
+
+hose_tube = tube([
+    (-0.66, 0.43, 0.9), (-0.5, 0.44, 0.99), (-0.36, 0.5, 0.93), (-0.2, 0.36, 0.7), (0.02, 0.12, 0.5)
+  ], r=0.016)
+  | mat("plastic", color=(0.165, 0.188, 0.22), metallic=0.15, roughness=0.7)
+
+# ---------------- 電動式：モータ（軸 = three X。ローカル姿勢で置き、group 側で傾ける） ----------------
+motor_body = cyl(0.06, 0.16, segs=18, axis=x, at=(-0.35, -0.1, 0.8))
+  | mat("darkMetal", color=(0.169, 0.204, 0.251), metallic=0.6, roughness=0.55)
+motor_shaft = cyl(0.0096, 0.24, segs=10, axis=x, at=(-0.35, -0.1, 0.8))
+  | mat("chrome", color=(0.875, 0.902, 0.933), metallic=0.95, roughness=0.15)
+motor_fins = torus(0.0624, 0.003, segs=16) | rot(0, 90, 0) | move(-0.4076, 0, 0)
+  | array(5, step=(0.0288, 0, 0)) | move(-0.35, -0.1, 0.8)
+  | mat("darkMetal", color=(0.169, 0.204, 0.251), metallic=0.6, roughness=0.55)
+
+# ---------------- グループ（ノード）構成 ----------------
+group("rack", ["rack_bar", "rack_teeth"])
+group("steering_wheel", ["sw_ring", "sw_spoke_0", "sw_spoke_1", "sw_spoke_2", "sw_hub"])
+group("steering_shaft", ["shaft_tube", "shaft_key_a", "shaft_key_b"])
+group("wheel_l", ["wl_tire", "wl_tread", "wl_sidewall_outer", "wl_sidewall_inner", "wl_rim_barrel", "wl_rim_lip", "wl_rim_spokes", "wl_hub", "wl_nuts_outer", "wl_nuts_inner", "knuckle_arm_l"])
+group("wheel_r", ["wr_tire", "wr_tread", "wr_sidewall_outer", "wr_sidewall_inner", "wr_rim_barrel", "wr_rim_lip", "wr_rim_spokes", "wr_hub", "wr_nuts_outer", "wr_nuts_inner", "knuckle_arm_r"])
+group("ps_pump", ["pump_body", "pump_bracket"])
+group("ps_pump/pump_pulley", ["pump_pulley_cyl", "pump_pulley_mark"])
+group("reservoir", ["reservoir_shell", "reservoir_shoulder", "reservoir_neck", "reservoir_liquid"])
+group("ps_motor", ["motor_body", "motor_shaft", "motor_fins"])

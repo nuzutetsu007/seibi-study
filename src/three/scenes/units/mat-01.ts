@@ -6,23 +6,21 @@
  */
 import * as THREE from 'three';
 import {
-  createBackWall,
-  createBoxMesh,
-  createCylinderMesh,
   createGauge,
-  createLamp,
+  createGlowMaterial,
   createMaterials,
-  createTubeMesh,
   defineScene,
   disposeMaterials,
   disposeObject,
+  forEachMaterial,
+  loadScultaModel,
   setPartId,
   type PlateLamp,
   type SceneDefinition,
   type SceneInstance,
   type SceneParams,
 } from '../../kit';
-import { benchPoint, clamp01, createFluidContainer, createReadoutBoard, createWorkStation } from './mat-a/common';
+import { clamp01, createReadoutBoard } from './mat-a/common';
 
 type FuelKey = 'gasoline' | 'diesel';
 
@@ -208,111 +206,50 @@ const scene: SceneDefinition = defineScene({
     },
   ],
 
-  build(ctx): SceneInstance {
-    void ctx;
+  async build(ctx): Promise<SceneInstance> {
     const mats = createMaterials();
-    const root = new THREE.Group();
-    root.name = 'mat-01-root';
 
-    /* ---------------- 工位：平台 + 工作台 + 背景墙 ---------------- */
-    const station = createWorkStation({
-      platformWidth: 6.2,
-      platformDepth: 3.6,
-      benchWidth: 3.2,
-      benchDepth: 0.85,
-      benchHeight: 0.85,
-      benchX: 0,
-      benchZ: -1.05,
+    /* ---------------- 燃料液体材质（每种容器独立，支持动态改色） ---------------- */
+    const fuelGasMat = createGlowMaterial(FUELS.gasoline.color, 0.55, { opacity: 0.86, transparent: true });
+    const fuelDieselMat = createGlowMaterial(FUELS.diesel.color, 0.55, { opacity: 0.86, transparent: true });
+    const fuelTankMat = createGlowMaterial(0xe0b64a, 0.55, { opacity: 0.86, transparent: true });
+
+    /* ---------------- Sculta 模型：工位 + 容器 + 储罐 + 加油机 ---------------- */
+    const model = await loadScultaModel('mat-01', {
+      mats,
+      rootName: 'mat-01-root',
+      materials: {
+        fuel_gasoline: fuelGasMat,
+        fuel_gasoline_band: fuelGasMat,
+        fuel_diesel: fuelDieselMat,
+        fuel_diesel_band: fuelDieselMat,
+        fuel_tank: fuelTankMat,
+        fuel_tank_band: fuelTankMat,
+      },
+      bindings: {
+        gasoline: 'gasoline',
+        gasoline_liquid: { pivot: [-0.95, 0.87, -1.1], noPartId: true },
+        gasoline_band: { noPartId: true },
+        diesel: 'diesel',
+        diesel_liquid: { pivot: [-0.1, 0.875, -1.1], noPartId: true },
+        diesel_band: { noPartId: true },
+        fuel_tank: 'fuel-tank',
+        tank_liquid: { pivot: [2.05, 0.025, -0.85], noPartId: true },
+        tank_band: { noPartId: true },
+        dispenser: 'dispenser',
+      },
+      hotspots: ctx.hotspots,
     });
-    root.add(station.group);
-    root.add(createBackWall({ width: 6.6, height: 3.0, position: [0, 1.5, -2.1] }));
+    const root = model.root;
 
-    /* ---------------- 燃料容器（玻璃外壳 + 自发光液体） ---------------- */
-    const gasPos = benchPoint(station, -0.95, -0.05);
-    const gasoline = createFluidContainer({
-      shape: 'bottle',
-      radius: 0.17,
-      height: 0.55,
-      shellMaterial: mats.glass,
-      color: FUELS.gasoline.color,
-      level: 0.7,
-      name: 'gasoline-container',
-    });
-    gasoline.group.position.set(gasPos[0], gasPos[1], gasPos[2]);
-    setPartId(gasoline.group, 'gasoline');
-    root.add(gasoline.group);
+    const gasLiquid = model.find('gasoline_liquid');
+    const gasBand = model.find('gasoline_band');
+    const dieselLiquid = model.find('diesel_liquid');
+    const dieselBand = model.find('diesel_band');
+    const tankLiquid = model.find('tank_liquid');
+    const tankBand = model.find('tank_band');
 
-    const dieselPos = benchPoint(station, -0.1, -0.05);
-    const diesel = createFluidContainer({
-      shape: 'drum',
-      radius: 0.22,
-      height: 0.6,
-      shellMaterial: mats.glass,
-      color: FUELS.diesel.color,
-      level: 0.7,
-      name: 'diesel-container',
-    });
-    diesel.group.position.set(dieselPos[0], dieselPos[1], dieselPos[2]);
-    setPartId(diesel.group, 'diesel');
-    root.add(diesel.group);
-
-    /* ---------------- 貯蔵タンク（屋内の燃料タンク） ---------------- */
-    const tank = createFluidContainer({
-      shape: 'tank',
-      width: 1.1,
-      depth: 0.66,
-      height: 0.9,
-      shellMaterial: mats.steelDark,
-      color: 0xe0b64a,
-      level: 0.7,
-      name: 'fuel-tank',
-    });
-    tank.group.position.set(2.05, 0, -0.85);
-    tank.group.add(createCylinderMesh(0.1, 0.12, 0.14, mats.steel, { position: [0, 0.97, 0], radialSegments: 12, name: 'tank-cap' }));
-    tank.group.add(createBoxMesh([0.04, 0.5, 0.04], mats.steelDark, { position: [0.42, 1.2, 0], name: 'tank-pipe' }));
-    setPartId(tank.group, 'fuel-tank');
-    root.add(tank.group);
-
-    /* ---------------- 給油機（柱 + 表示 + ホース + ノズル） ---------------- */
-    const dispenser = new THREE.Group();
-    dispenser.name = 'fuel-dispenser';
-    dispenser.position.set(-2.25, 0, -0.85);
-    dispenser.add(createBoxMesh([0.14, 0.12, 0.5], mats.darkMetal, { position: [0, 0.06, 0], name: 'base' }));
-    dispenser.add(createBoxMesh([0.5, 1.3, 0.4], mats.steelDark, { position: [0, 0.72, 0], name: 'column' }));
-    dispenser.add(createBoxMesh([0.58, 0.16, 0.46], mats.plastic, { position: [0, 1.45, 0], name: 'head' }));
-    dispenser.add(createBoxMesh([0.34, 0.22, 0.04], mats.darkMetal, { position: [0, 1.18, 0.21], name: 'display' }));
-    dispenser.add(
-      createTubeMesh(
-        [
-          [0.25, 1.2, 0.14],
-          [0.55, 1.02, 0.22],
-          [0.62, 0.86, 0.26],
-          [0.5, 0.78, 0.28],
-        ],
-        0.035,
-        mats.rubber,
-        { tubularSegments: 24, radialSegments: 8, name: 'hose' },
-      ),
-    );
-    dispenser.add(
-      createCylinderMesh(0.045, 0.03, 0.3, mats.chrome, {
-        position: [0.44, 0.66, 0.28],
-        rotation: [0.18, 0, 0.14],
-        radialSegments: 12,
-        name: 'nozzle',
-      }),
-    );
-    dispenser.add(
-      createBoxMesh([0.07, 0.16, 0.07], mats.plastic, {
-        position: [0.47, 0.86, 0.28],
-        rotation: [0.18, 0, 0.14],
-        name: 'grip',
-      }),
-    );
-    setPartId(dispenser, 'dispenser');
-    root.add(dispenser);
-
-    /* ---------------- 特性ゲージ（揮発性 / 粘度） ---------------- */
+    /* ---------------- 特性ゲージ（CanvasTexture，动态读数） ---------------- */
     const volGauge = createGauge({
       title: '揮発性',
       unit: '%',
@@ -341,7 +278,7 @@ const scene: SceneDefinition = defineScene({
     setPartId(viscGauge.group, 'viscosity');
     root.add(viscGauge.group);
 
-    /* ---------------- 説明板（燃料の種類で切り替え） ---------------- */
+    /* ---------------- 説明板（燃料の種類で切り替え；立柱已在 Sculta 中） ---------------- */
     const board = createReadoutBoard({
       title: FUELS.gasoline.plateTitle,
       lines: FUELS.gasoline.plateLines,
@@ -352,20 +289,30 @@ const scene: SceneDefinition = defineScene({
       canvasHeight: 300,
       titleSize: 30,
       fontSize: 24,
-      post: true,
-      postMaterial: mats.steelDark,
+      post: false,
     });
     setPartId(board.group, 'caution');
     root.add(board.group);
 
-    /* ---------------- 火気厳禁ランプ ---------------- */
-    const warnLamp = createLamp({
-      color: 0xff4d4d,
-      radius: 0.07,
-      on: true,
-      position: [-2.25, 1.72, -0.85],
-    });
-    root.add(warnLamp.group);
+    /* ---------------- 液体状态更新 ---------------- */
+    const setLiquid = (node: THREE.Object3D, band: THREE.Object3D, maxHeight: number, level: number): void => {
+      node.visible = level > 0.002;
+      node.scale.set(1, Math.max(0.001, maxHeight * level), 1);
+      band.visible = level > 0.02;
+    };
+    const eachMaterial = (obj: THREE.Object3D, fn: (m: THREE.Material) => void): void => {
+      obj.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (mesh.isMesh) forEachMaterial(mesh, fn);
+      });
+    };
+    const setColor = (obj: THREE.Object3D, color: number): void => {
+      eachMaterial(obj, (material) => {
+        const std = material as THREE.MeshStandardMaterial;
+        if (std.color) std.color.setHex(color);
+        if (std.emissive) std.emissive.setHex(color);
+      });
+    };
 
     /* ---------------- 帧更新 ---------------- */
     let lastFuel: FuelKey | null = null;
@@ -374,12 +321,9 @@ const scene: SceneDefinition = defineScene({
       const spec = FUELS[fuel];
       const level = clamp01(Number(params.level ?? 70) / 100);
 
-      gasoline.setLevel(level);
-      gasoline.fade(level);
-      diesel.setLevel(level);
-      diesel.fade(level);
-      tank.setLevel(level);
-      tank.fade(level);
+      setLiquid(gasLiquid, gasBand, 0.407 * 0.94, level);
+      setLiquid(dieselLiquid, dieselBand, 0.6 * 0.94, level);
+      setLiquid(tankLiquid, tankBand, 0.9 * 0.9, level);
 
       volGauge.update(spec.volatile);
       viscGauge.update(spec.viscosity);
@@ -388,8 +332,10 @@ const scene: SceneDefinition = defineScene({
         lastFuel = fuel;
         board.setText(spec.plateTitle, spec.plateLines);
         board.setLamp(spec.lamp);
-        gasoline.setColor(FUELS.gasoline.color);
-        diesel.setColor(FUELS.diesel.color);
+        setColor(gasLiquid, FUELS.gasoline.color);
+        setColor(gasBand, FUELS.gasoline.color);
+        setColor(dieselLiquid, FUELS.diesel.color);
+        setColor(dieselBand, FUELS.diesel.color);
       }
     };
 
@@ -403,6 +349,7 @@ const scene: SceneDefinition = defineScene({
         viscGauge.dispose();
         board.dispose();
         disposeMaterials(mats);
+        for (const mat of [fuelGasMat, fuelDieselMat, fuelTankMat]) mat.dispose();
         disposeObject(root);
       },
     };

@@ -90,8 +90,12 @@ export class SceneEngine {
 
   private readonly canvas: HTMLCanvasElement;
   private readonly container: HTMLElement;
-  private readonly instance: SceneInstance;
-  private readonly root: THREE.Object3D;
+  private instance: SceneInstance | null = null;
+  private root: THREE.Object3D | null = null;
+  private ready = false;
+  private readonly readyPromise: Promise<void>;
+  private resolveReady!: () => void;
+  private rejectReady!: (reason: unknown) => void;
   private readonly lights: THREE.Light[] = [];
 
   private readonly onSelectCb?: (id: string | null) => void;
@@ -202,12 +206,21 @@ export class SceneEngine {
     this.lights.push(hemi, key, fill, rim);
     for (const light of this.lights) this.scene.add(light);
 
+    this.readyPromise = new Promise<void>((resolve, reject) => {
+      this.resolveReady = resolve;
+      this.rejectReady = reject;
+    });
+    // 没有 await 时也不要产生未处理拒绝（真正的错误通过 onError 回调上报）
+    void this.readyPromise.catch(() => {});
+
     /* --------------------------- instance ----------------------------- */
+    let built: SceneInstance | Promise<SceneInstance>;
     try {
-      this.instance = options.definition.build({
+      built = options.definition.build({
         scene: this.scene,
         camera: this.camera,
         renderer: this.renderer,
+        hotspots: options.definition.hotspots,
       });
     } catch (err) {
       // 构建失败时把已创建的 renderer 也释放掉，避免泄漏
@@ -218,10 +231,30 @@ export class SceneEngine {
       }
       throw err;
     }
-    this.root = this.instance.root;
-    this.root.updateMatrixWorld(true);
-    this.scene.add(this.root);
-    this.rebuildParts();
+    if (typeof (built as Promise<SceneInstance>)?.then === 'function') {
+      void Promise.resolve(built)
+        .then((instance) => {
+          if (this.disposed) {
+            this.disposeInstance(instance);
+            return;
+          }
+          this.attachInstance(instance);
+          this.resolveReady();
+          this.refreshHighlights();
+          this.resize();
+          this.scheduleFrame();
+        })
+        .catch((err) => {
+          if (this.disposed) return;
+          console.warn('[three] scene load failed', err);
+          const message = err instanceof Error ? err.message : '未知错误';
+          this.onErrorCb?.(`3D 模型加载失败：${message}。正文与零件列表仍然可以阅读。`);
+          this.rejectReady(err);
+        });
+    } else {
+      this.attachInstance(built as SceneInstance);
+      this.resolveReady();
+    }
 
     /* --------------------------- controls ----------------------------- */
     this.controls = new OrbitControls(this.camera, this.canvas);
@@ -286,6 +319,16 @@ export class SceneEngine {
   /* ------------------------------------------------------------------ */
   /* 公共 API                                                           */
   /* ------------------------------------------------------------------ */
+
+  /** 场景模型是否已加载完成 */
+  get isReady(): boolean {
+    return this.ready;
+  }
+
+  /** 等待异步模型加载完成（同步场景立即 resolve） */
+  whenReady(): Promise<void> {
+    return this.readyPromise;
+  }
 
   /** 合并参数（唯一的参数入口；不要每帧从 React 传新对象） */
   setParams(patch: Partial<SceneParams>): void {
@@ -412,16 +455,21 @@ export class SceneEngine {
       /* ignore */
     }
     try {
-      this.instance.dispose();
+      this.instance?.dispose();
     } catch (err) {
       console.warn('[three] scene dispose failed', err);
     }
-    try {
-      disposeObject(this.root);
-    } catch (err) {
-      console.warn('[three] root dispose failed', err);
+    if (this.root) {
+      try {
+        disposeObject(this.root);
+      } catch (err) {
+        console.warn('[three] root dispose failed', err);
+      }
+      this.scene.remove(this.root);
     }
-    this.scene.remove(this.root);
+    this.instance = null;
+    this.root = null;
+    this.ready = false;
     for (const light of this.lights) this.scene.remove(light);
     this.lights.length = 0;
     this.scene.clear();
@@ -446,6 +494,29 @@ export class SceneEngine {
     const width = Math.max(1, Math.round(rect.width));
     const height = Math.max(1, Math.round(rect.height));
     return { width, height };
+  }
+
+  /** 把 build 返回的实例接入场景 */
+  private attachInstance(instance: SceneInstance): void {
+    this.instance = instance;
+    this.root = instance.root;
+    this.root.updateMatrixWorld(true);
+    this.scene.add(this.root);
+    this.ready = true;
+    this.rebuildParts();
+  }
+
+  private disposeInstance(instance: SceneInstance): void {
+    try {
+      instance.dispose();
+    } catch (err) {
+      console.warn('[three] late scene dispose failed', err);
+    }
+    try {
+      disposeObject(instance.root);
+    } catch (err) {
+      console.warn('[three] late root dispose failed', err);
+    }
   }
 
   private get paused(): boolean {
@@ -492,7 +563,9 @@ export class SceneEngine {
       this.updateHoverAt(this.pointer.x, this.pointer.y);
     }
     this.controls.update();
-    this.instance.update(dt, this.elapsed, this.params);
+    if (this.ready && this.instance) {
+      this.instance.update(dt, this.elapsed, this.params);
+    }
     this.renderer.render(this.scene, this.camera);
     this.emitProjections();
 
@@ -548,7 +621,9 @@ export class SceneEngine {
     this.partMeshes = new Map();
     this.partAnchors = new Map();
     this.pickables = [];
-    this.root.traverse((obj) => {
+    const root = this.root;
+    if (!root) return;
+    root.traverse((obj) => {
       const directId = obj.userData.partId;
       if (typeof directId === 'string' && directId.length > 0) {
         const list = this.partAnchors.get(directId) ?? [];
@@ -557,7 +632,7 @@ export class SceneEngine {
       }
       const mesh = obj as THREE.Mesh;
       if (mesh.isMesh) {
-        const id = resolvePartId(mesh, this.root);
+        const id = resolvePartId(mesh, root);
         if (!id) return;
         const list = this.partMeshes.get(id) ?? [];
         list.push(mesh);
@@ -606,7 +681,7 @@ export class SceneEngine {
   }
 
   private refreshHighlights(): void {
-    if (this.disposed) return;
+    if (this.disposed || !this.ready) return;
     for (const [partId, meshes] of this.partMeshes) {
       let color: number | null = null;
       let intensity = 0;
@@ -630,10 +705,12 @@ export class SceneEngine {
     this.pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
     this.pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
     this.raycaster.setFromCamera(this.pointerNdc, this.camera);
+    if (!this.root) return null;
+    const root = this.root;
     const hits = this.raycaster.intersectObjects(this.pickables, false);
     for (const hit of hits) {
       if (!this.isVisibleInTree(hit.object)) continue;
-      const id = resolvePartId(hit.object, this.root);
+      const id = resolvePartId(hit.object, root);
       if (id) return id;
     }
     return null;
@@ -670,7 +747,7 @@ export class SceneEngine {
   /* ------------------------------------------------------------------ */
 
   private emitProjections(): void {
-    if (!this.onProjectionsCb || !this.labelsVisible) return;
+    if (!this.onProjectionsCb || !this.labelsVisible || !this.ready || !this.root) return;
     const out: LabelProjectionMap = {};
     for (const hotspot of this.definition.hotspots) {
       const world = this.tmpWorld;

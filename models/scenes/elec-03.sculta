@@ -1,0 +1,163 @@
+# elec-03 始動装置と点火装置 — 起动机剖面 + 飞轮齿圈 + 点火线圈 + 火花塞 + 钥匙开关（Sculta-Pipe）
+# 坐标约定：sculta (x, y, z) = (three.x, -three.z, three.y)，单位：米
+# 动态件（保留在 three.js）：火花/光晕（缩放闪烁）、线圈 LED、转速表・说明板（CanvasTexture）、
+#   起动机大电流与点火回路の流れ（Points 粒子）。
+# GLB 节点：ring_gear / starter / armature / brushes / magnetic_switch / pinion / shift_fork /
+#           battery / ignition_coil / spark_plug / key_switch（+ key_switch/key）
+
+platform = box(5.6, 3.2, 0.12, at=(0, 0, -0.06))
+  | mat("floor", color=(0.078, 0.102, 0.133), metallic=0.25, roughness=0.85)
+back_wall = box(5.2, 0.08, 2.2, at=(0, 1.35, 1.1))
+  | mat("bench", color=(0.122, 0.153, 0.204), metallic=0.4, roughness=0.6)
+
+# ---------------- リング・ギヤ（飞轮齿圈，轴线 X；three.js で rotation.x 駆動） ----------------
+ring_gear_teeth = gear(40, module=0.0238, h=0.09, bore=0.36, z0=-0.045) | rot(0, 90, 0) | move(-0.9, 0, 1.05)
+  | mat("castIron", color=(0.29, 0.318, 0.357), metallic=0.5, roughness=0.75)
+flywheel_hub = cyl(0.12, 0.14, segs=14, axis=x, at=(-0.9, 0, 1.05))
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+flywheel_spoke_0 = box(0.07, 0.26, 0.06) | rot(90, 0, 0) | move(-0.9, 0, 1.29)
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+flywheel_spoke_1 = box(0.07, 0.26, 0.06) | rot(180, 0, 0) | move(-0.9, -0.24, 1.05)
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+flywheel_spoke_2 = box(0.07, 0.26, 0.06) | rot(270, 0, 0) | move(-0.9, 0, 0.81)
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+flywheel_spoke_3 = box(0.07, 0.26, 0.06) | rot(360, 0, 0) | move(-0.9, 0.24, 1.05)
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+group("ring_gear", ["ring_gear_teeth", "flywheel_hub", "flywheel_spoke_0", "flywheel_spoke_1", "flywheel_spoke_2", "flywheel_spoke_3"])
+
+# ---------------- スタータ・モータ（轴线 X，剖面） ----------------
+starter_shell = pipe(0.2, 0.18, 0.56, segs=20) | rot(0, 90, 0) | move(-0.31, 0, 0.44)
+  | mat("cutaway", color=(0.624, 0.706, 0.784), metallic=0.2, roughness=0.4, alpha=0.14)
+starter_ring_l = torus(0.2, 0.03, segs=20) | rot(0, 90, 0) | move(-0.59, 0, 0.44)
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+starter_ring_r = torus(0.2, 0.03, segs=20) | rot(0, 90, 0) | move(-0.03, 0, 0.44)
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+starter_coil_0 = torus(0.155, 0.035, segs=20) | rot(0, 90, 0) | move(-0.51, 0, 0.44)
+  | mat("copper", color=(0.753, 0.478, 0.227), metallic=0.9, roughness=0.35)
+starter_coil_1 = torus(0.155, 0.035, segs=20) | rot(0, 90, 0) | move(-0.33, 0, 0.44)
+  | mat("copper", color=(0.753, 0.478, 0.227), metallic=0.9, roughness=0.35)
+starter_shaft = cyl(0.035, 1.0, segs=10, axis=x, at=(-0.45, 0, 0.44))
+  | mat("chrome", color=(0.875, 0.902, 0.933), metallic=0.95, roughness=0.15)
+group("starter", ["starter_shell", "starter_ring_l", "starter_ring_r", "starter_coil_0", "starter_coil_1", "starter_shaft"])
+
+# 電機子（动态自转）
+arm_body = cyl(0.115, 0.46, segs=20, axis=x, at=(-0.41, 0, 0.44))
+  | mat("castIron", color=(0.29, 0.318, 0.357), metallic=0.5, roughness=0.75)
+arm_shaft = cyl(0.0184, 0.69, segs=12, axis=x, at=(-0.41, 0, 0.44))
+  | mat("chrome", color=(0.875, 0.902, 0.933), metallic=0.95, roughness=0.15)
+arm_commutator = cyl(0.085, 0.1, segs=14, axis=x, at=(-0.13, 0, 0.44))
+  | mat("copper", color=(0.753, 0.478, 0.227), metallic=0.9, roughness=0.35)
+group("armature", ["arm_body", "arm_shaft", "arm_commutator"])
+
+# ブラシ
+brush_hi = box(0.06, 0.075, 0.065, at=(-0.13, 0, 0.58))
+  | mat("plastic", color=(0.165, 0.188, 0.22), metallic=0.15, roughness=0.7)
+brush_lo = box(0.06, 0.075, 0.065, at=(-0.13, 0, 0.3))
+  | mat("plastic", color=(0.165, 0.188, 0.22), metallic=0.15, roughness=0.7)
+brush_lead_hi = box(0.03, 0.03, 0.03, at=(-0.13, 0, 0.63))
+  | mat("copper", color=(0.753, 0.478, 0.227), metallic=0.9, roughness=0.35)
+brush_lead_lo = box(0.03, 0.03, 0.03, at=(-0.13, 0, 0.25))
+  | mat("copper", color=(0.753, 0.478, 0.227), metallic=0.9, roughness=0.35)
+group("brushes", ["brush_hi", "brush_lo", "brush_lead_hi", "brush_lead_lo"])
+
+# マグネット・スイッチ
+mag_body = box(0.42, 0.16, 0.16, at=(-0.41, 0, 0.72))
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+mag_solenoid = cyl(0.07, 0.3, segs=12, axis=x, at=(-0.41, 0, 0.83))
+  | mat("steel", color=(0.604, 0.651, 0.698), metallic=0.85, roughness=0.35)
+mag_post_0 = cyl(0.032, 0.09, segs=10, at=(-0.58, 0, 0.84))
+  | mat("copper", color=(0.753, 0.478, 0.227), metallic=0.9, roughness=0.35)
+mag_post_1 = cyl(0.032, 0.09, segs=10, at=(-0.31, 0, 0.84))
+  | mat("copper", color=(0.753, 0.478, 0.227), metallic=0.9, roughness=0.35)
+group("magnetic_switch", ["mag_body", "mag_solenoid", "mag_post_0", "mag_post_1"])
+
+# ピニオン（轴线 X，可沿 X 滑出并自转）＋ 拨叉
+pinion_gear = gear(10, module=0.01833, h=0.09, bore=0.0352, z0=-0.045) | rot(0, 90, 0) | move(-0.67, 0, 0.44)
+  | mat("steel", color=(0.604, 0.651, 0.698), metallic=0.85, roughness=0.35)
+group("pinion", ["pinion_gear"])
+shift_fork = box(0.05, 0.06, 0.25, at=(-0.67, 0, 0.56))
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+
+# ---------------- バッテリ + 大電流ケーブル ----------------
+battery_body = box(0.6, 0.38, 0.44, at=(1.5, -0.5, 0.22))
+  | mat("plastic", color=(0.165, 0.188, 0.22), metallic=0.15, roughness=0.7)
+battery_cap = box(0.576, 0.3648, 0.0528, at=(1.5, -0.5, 0.4312))
+  | mat("plastic", color=(0.165, 0.188, 0.22), metallic=0.15, roughness=0.7)
+battery_term_neg = cyl(0.035, 0.08, segs=12, at=(1.32, -0.5, 0.48))
+  | mat("copper", color=(0.753, 0.478, 0.227), metallic=0.9, roughness=0.35)
+battery_term_pos = cyl(0.035, 0.08, segs=12, at=(1.68, -0.5, 0.48))
+  | mat("copper", color=(0.753, 0.478, 0.227), metallic=0.9, roughness=0.35)
+group("battery", ["battery_body", "battery_cap", "battery_term_neg", "battery_term_pos"])
+
+starter_cable = tube([
+  (1.68, -0.5, 0.52), (0.95, -0.38, 0.3), (0.05, 0.05, 0.35), (-0.41, 0, 0.82)
+], r=0.032) | mat("warning", color=(1.0, 0.302, 0.302), metallic=0.1, roughness=0.25, emissive=(1.0, 0.302, 0.302), emissive_strength=1.4)
+
+# ---------------- イグニション・コイル ----------------
+coil_core = cyl(0.04, 0.56, segs=12, at=(0.55, 0.2, 1.35))
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+coil_secondary = cyl(0.085, 0.46, segs=18, at=(0.55, 0.2, 1.35))
+  | mat("copper", color=(0.753, 0.478, 0.227), metallic=0.9, roughness=0.35)
+coil_primary = cyl(0.135, 0.2, segs=18, at=(0.55, 0.2, 1.23))
+  | mat("castIron", color=(0.29, 0.318, 0.357), metallic=0.5, roughness=0.75)
+coil_ht_terminal = cyl(0.032, 0.08, segs=10, at=(0.55, 0.2, 1.65))
+  | mat("chrome", color=(0.875, 0.902, 0.933), metallic=0.95, roughness=0.15)
+coil_lv_terminal_0 = cyl(0.026, 0.09, segs=10, at=(0.475, 0.2, 1.07))
+  | mat("copper", color=(0.753, 0.478, 0.227), metallic=0.9, roughness=0.35)
+coil_lv_terminal_1 = cyl(0.026, 0.09, segs=10, at=(0.625, 0.2, 1.07))
+  | mat("copper", color=(0.753, 0.478, 0.227), metallic=0.9, roughness=0.35)
+group("ignition_coil", [
+  "coil_core", "coil_secondary", "coil_primary", "coil_ht_terminal",
+  "coil_lv_terminal_0", "coil_lv_terminal_1"
+])
+
+# ---------------- 燃焼室（透明）＋ スパーク・プラグ ----------------
+combustion_chamber = box(0.38, 0.38, 0.38, at=(0.55, -0.3, 0.61))
+  | mat("cutaway", color=(0.624, 0.706, 0.784), metallic=0.2, roughness=0.4, alpha=0.14)
+
+plug_insulator = cone(0.066, 0.06, 0.26, segs=14, at=(0.55, -0.3, 1.03))
+  | mat("aluminum", color=(0.761, 0.792, 0.827), metallic=0.9, roughness=0.28)
+plug_hex = cyl(0.09, 0.065, segs=6, at=(0.55, -0.3, 0.865))
+  | mat("steel", color=(0.604, 0.651, 0.698), metallic=0.85, roughness=0.35)
+plug_shell = cyl(0.062, 0.1, segs=14, at=(0.55, -0.3, 0.78))
+  | mat("steel", color=(0.604, 0.651, 0.698), metallic=0.85, roughness=0.35)
+plug_center_electrode = cyl(0.017, 0.135, segs=8, at=(0.55, -0.3, 0.665))
+  | mat("chrome", color=(0.875, 0.902, 0.933), metallic=0.95, roughness=0.15)
+plug_ground_a = box(0.03, 0.032, 0.1, at=(0.612, -0.3, 0.635))
+  | mat("chrome", color=(0.875, 0.902, 0.933), metallic=0.95, roughness=0.15)
+plug_ground_b = box(0.08, 0.032, 0.022, at=(0.575, -0.3, 0.578))
+  | mat("chrome", color=(0.875, 0.902, 0.933), metallic=0.95, roughness=0.15)
+group("spark_plug", [
+  "plug_insulator", "plug_hex", "plug_shell", "plug_center_electrode", "plug_ground_a", "plug_ground_b"
+])
+
+# ---------------- イグニション・スイッチ（キーは three.js で rotation.z 駆動） ----------------
+lock_base = cyl(0.105, 0.05, segs=18, axis=y, at=(1.95, 1.28, 1.5))
+  | mat("plastic", color=(0.165, 0.188, 0.22), metallic=0.15, roughness=0.7)
+lock_ring = torus(0.088, 0.014, segs=18) | rot(90, 0, 0) | move(1.95, 1.252, 1.5)
+  | mat("chrome", color=(0.875, 0.902, 0.933), metallic=0.95, roughness=0.15)
+detent_0 = box(0.016, 0.012, 0.05) | rot(0, 0, 0) | move(1.95, 1.268, 1.635)
+  | mat("chrome", color=(0.875, 0.902, 0.933), metallic=0.95, roughness=0.15)
+detent_1 = box(0.016, 0.012, 0.05) | rot(0, 30, 0) | move(2.0175, 1.268, 1.6169)
+  | mat("chrome", color=(0.875, 0.902, 0.933), metallic=0.95, roughness=0.15)
+detent_2 = box(0.016, 0.012, 0.05) | rot(0, 60, 0) | move(2.0669, 1.268, 1.5675)
+  | mat("chrome", color=(0.875, 0.902, 0.933), metallic=0.95, roughness=0.15)
+detent_3 = box(0.016, 0.012, 0.05) | rot(0, 90, 0) | move(2.085, 1.268, 1.5)
+  | mat("chrome", color=(0.875, 0.902, 0.933), metallic=0.95, roughness=0.15)
+key_blade = box(0.032, 0.018, 0.12, at=(1.95, 1.24, 1.54))
+  | mat("chrome", color=(0.875, 0.902, 0.933), metallic=0.95, roughness=0.15)
+key_head = box(0.1, 0.03, 0.085, at=(1.95, 1.235, 1.645))
+  | mat("warning", color=(1.0, 0.302, 0.302), metallic=0.1, roughness=0.25, emissive=(1.0, 0.302, 0.302), emissive_strength=1.4)
+group("key_switch/key", ["key_blade", "key_head"])
+group("key_switch", ["lock_base", "lock_ring", "detent_0", "detent_1", "detent_2", "detent_3"])
+
+# ---------------- 配線（バッテリ → キースイッチ → コイル → スパークプラグ） ----------------
+wire_key_bat = tube([
+  (1.68, -0.5, 0.52), (2.15, 0.35, 0.85), (2.05, 1.15, 1.38), (1.95, 1.26, 1.4)
+], r=0.016) | mat("steel", color=(0.604, 0.651, 0.698), metallic=0.85, roughness=0.35)
+wire_key_coil = tube([
+  (1.95, 1.26, 1.6), (1.4, 0.8, 1.85), (0.66, 0.35, 1.7), (0.55, 0.2, 1.1)
+], r=0.016) | mat("steel", color=(0.604, 0.651, 0.698), metallic=0.85, roughness=0.35)
+wire_ht = tube([
+  (0.55, 0.2, 1.63), (0.63, 0.02, 1.75), (0.58, -0.22, 1.56), (0.55, -0.3, 1.18)
+], r=0.024) | mat("warning", color=(1.0, 0.302, 0.302), metallic=0.1, roughness=0.25, emissive=(1.0, 0.302, 0.302), emissive_strength=1.4)

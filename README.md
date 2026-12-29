@@ -13,7 +13,18 @@ pnpm typecheck   # tsc --noEmit
 pnpm validate:content
 pnpm build       # tsc --noEmit && vite build
 pnpm preview     # http://127.0.0.1:5180，产物全部为本地文件
+pnpm build:models      # 用 Sculta 把 models/scenes/*.sculta 导出为 src/assets/models/*.glb
+pnpm validate:models   # 校验模型覆盖、manifest、节点/材质、三角数预算
 ```
+
+### Sculta 3D 模型
+
+- 场景模型源在 `models/scenes/<sceneId>.sculta`（Sculta-Pipe，默认米制）；由 `pnpm build:models` 严格构建并导出 GLB 到 `src/assets/models/<sceneId>.glb`，两者都提交仓库。
+- 坐标约定：`sculta (x, y, z) = (three.x, -three.z, three.y)`；GLB 为 Y-up 米制，导出后直接匹配场景坐标，不做运行时旋转/缩放。
+- 场景 `build(ctx)` 为 async，通过 `loadScultaModel(id, { mats, materials, bindings, hotspots: ctx.hotspots })` 加载；绑定节点会包一层 pivot Group，`find(name)` 后可直接设置 position/rotation/scale；热点 id 与 GLB 节点同名（`-` 对应 `_`）时自动绑定 `partId`。
+- 只有流动粒子、CanvasTexture 仪表/说明板、HUD 等真正的动态效果保留在 three.js；静态件、刚体动件、管路、弹簧、容器/液体等均由 Sculta 建模。
+- 模型用材质名对应 `MaterialSet` 的 key（`steel` / `glass` / `oil` 等）；特殊动态材质通过 `materials` 选项映射。单个场景三角数预算 30000（`scripts/validate-models.ts`）。
+- 浏览器冒烟：先 `pnpm dev`，再 `node scripts/qa-scenes.mjs [sceneId...]`（需要本机 Chrome / `CHROME_PATH`）。
 
 Node ≥ 22（`node scripts/*.ts` 依赖原生 TS 类型擦除；本机开发用 Node 26）。
 

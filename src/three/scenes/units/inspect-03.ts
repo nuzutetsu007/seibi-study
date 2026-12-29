@@ -8,37 +8,43 @@
  */
 import * as THREE from 'three';
 import {
-  createBench,
-  createBoxMesh,
-  createBrakeDisc,
-  createCylinderMesh,
   createGauge,
   createMaterials,
-  createMicrometer,
   createPlate,
   defineScene,
   disposeMaterials,
   disposeObject,
-  setPartId,
+  loadScultaModel,
+  type SceneBuildContext,
   type SceneDefinition,
   type SceneInstance,
   type SceneParams,
 } from '../../kit';
 import { clamp } from '../../kit';
-import { createWorkshop, workshopWallZ } from './inspect-a/workshop';
-import {
-  createCaliper,
-  createCylinderBlock,
-  createCylinderGauge,
-  createDialGauge,
-  createFeelerGauge,
-  createPiston,
-  createShaftOnBlocks,
-} from './inspect-a/gauges';
 
-const WORKSHOP = { width: 9, depth: 7, wallHeight: 3 };
-const WALL_Z = workshopWallZ(WORKSHOP);
+/** 后墙 z（与 models/scenes/inspect-03.sculta 一致） */
+const WALL_Z = -3.2;
+/** 工作台台面高度 */
 const BENCH_Y = 0.86;
+/** 各量具 / 量具内部件的枢轴（root 坐标，与模型一致） */
+const CALIPER_PIVOT: [number, number, number] = [-2.6, 0.9, -1.05];
+const CALIPER_SLIDER_CLOSED_X = -2.88;
+const CALIPER_TRAVEL = 0.3;
+const FEELER_PIVOT: [number, number, number] = [-0.16, 0.86, -0.78];
+const BLADE_PIVOT_X = -0.22;
+const BLADE_PIVOT_Y = 0.9;
+const BLADE_PITCH = 0.014;
+const DIAL_NEEDLE_PIVOT: [number, number, number] = [1.67, 1.47, -1.21];
+const SHAFT_PIVOT: [number, number, number] = [1.67, 1.02, -1.25];
+const CGAUGE_NEEDLE_PIVOT: [number, number, number] = [2.65, 1.58, -1.11];
+const CGAUGE_X = 2.65;
+const CGAUGE_PLUNGER_L: [number, number, number] = [2.54, 1.02, -1.15];
+const CGAUGE_PLUNGER_R: [number, number, number] = [2.76, 1.02, -1.15];
+
+/** 厚薄规第 i 片薄板的枢轴 z */
+function bladePivotZ(index: number): number {
+  return -0.78 + (index - 2.5) * BLADE_PITCH;
+}
 
 const TOOL_IDS = [
   'caliper',
@@ -265,110 +271,79 @@ const scene: SceneDefinition = defineScene({
     },
   ],
 
-  build(): SceneInstance {
+  async build(ctx: SceneBuildContext): Promise<SceneInstance> {
     const mats = createMaterials();
-    const root = new THREE.Group();
-    root.name = 'inspect-03-root';
+    /** 百分表 / 内径量表表面（Sculta 材质名 dial_face） */
+    const dialFaceMat = new THREE.MeshStandardMaterial({
+      color: 0xe8eef5,
+      metalness: 0.1,
+      roughness: 0.65,
+    });
 
-    /* ---------------- 车间 + 长工作台 ---------------- */
-    root.add(createWorkshop(mats, WORKSHOP));
-    const bench = createBench({ width: 6.6, depth: 0.95, height: 0.85 });
-    bench.position.set(0, 0, -1.0);
-    root.add(bench);
+    /* ---------------- Sculta 模型：车间 + 长工作台 + 5 个测量工位 ---------------- */
+    const model = await loadScultaModel('inspect-03', {
+      mats,
+      rootName: 'inspect-03-root',
+      materials: { dial_face: dialFaceMat },
+      autoBindHotspots: false,
+      bindings: {
+        caliper: { partId: 'caliper', pivot: CALIPER_PIVOT },
+        caliper_slider: {
+          noPartId: true,
+          pivot: [CALIPER_SLIDER_CLOSED_X, CALIPER_PIVOT[1], CALIPER_PIVOT[2]],
+        },
+        micrometer: { partId: 'micrometer', pivot: [-1.35, 0.92, -1.05] },
+        feeler: { partId: 'thickness-gauge', pivot: FEELER_PIVOT },
+        blade_0: { noPartId: true, pivot: [BLADE_PIVOT_X, BLADE_PIVOT_Y, bladePivotZ(0)] },
+        blade_1: { noPartId: true, pivot: [BLADE_PIVOT_X, BLADE_PIVOT_Y, bladePivotZ(1)] },
+        blade_2: { noPartId: true, pivot: [BLADE_PIVOT_X, BLADE_PIVOT_Y, bladePivotZ(2)] },
+        blade_3: { noPartId: true, pivot: [BLADE_PIVOT_X, BLADE_PIVOT_Y, bladePivotZ(3)] },
+        blade_4: { noPartId: true, pivot: [BLADE_PIVOT_X, BLADE_PIVOT_Y, bladePivotZ(4)] },
+        blade_5: { noPartId: true, pivot: [BLADE_PIVOT_X, BLADE_PIVOT_Y, bladePivotZ(5)] },
+        dial_gauge: { partId: 'dial-gauge', pivot: [1.35, 1.47, -1.25] },
+        dial_needle: { noPartId: true, pivot: DIAL_NEEDLE_PIVOT },
+        shaft_spin: { noPartId: true, pivot: SHAFT_PIVOT },
+        cylinder_gauge: { partId: 'cylinder-gauge', pivot: [2.65, 1.58, -1.15] },
+        cgauge_needle: { noPartId: true, pivot: CGAUGE_NEEDLE_PIVOT },
+        cg_plunger_l: { noPartId: true, pivot: CGAUGE_PLUNGER_L },
+        cg_plunger_r: { noPartId: true, pivot: CGAUGE_PLUNGER_R },
+      },
+      hotspots: ctx.hotspots,
+    });
+    const root = model.root;
 
+    /* ---------------- 可动件 ---------------- */
     interface ToolEntry {
-      group: THREE.Group;
+      group: THREE.Object3D;
       base: THREE.Vector3;
-      baseScale: number;
       focusZ: number;
       cur: number;
     }
     const entries: Record<string, ToolEntry> = {};
-    const register = (id: string, group: THREE.Group, baseScale = 1, focusZ = 0.3): void => {
-      entries[id] = { group, base: group.position.clone(), baseScale, focusZ, cur: 0 };
+    const register = (id: string, group: THREE.Object3D, focusZ = 0.3): void => {
+      entries[id] = { group, base: group.position.clone(), focusZ, cur: 0 };
     };
 
-    /* ---------------- ① ノギス + 軸 ---------------- */
-    const caliper = createCaliper(mats, { length: 0.7 });
-    caliper.group.rotation.x = -Math.PI / 2; // 平放在台面上（爪朝前）
-    caliper.group.position.set(-2.6, BENCH_Y + 0.04, -1.05);
-    setPartId(caliper.group, 'caliper');
-    root.add(caliper.group);
-    register('caliper', caliper.group);
+    const caliperGroup = model.find('caliper');
+    const caliperSlider = model.find('caliper_slider');
+    const micrometer = model.find('micrometer');
+    const feeler = model.find('feeler');
+    const blades = [0, 1, 2, 3, 4, 5].map((i) => model.find(`blade_${i}`));
+    const dialGroup = model.find('dial_gauge');
+    const dialNeedle = model.find('dial_needle');
+    const shaftSpin = model.find('shaft_spin');
+    const cylGaugeGroup = model.find('cylinder_gauge');
+    const cylNeedle = model.find('cgauge_needle');
+    const plungerL = model.find('cg_plunger_l');
+    const plungerR = model.find('cg_plunger_r');
 
-    root.add(
-      createCylinderMesh(0.05, 0.05, 0.3, mats.chrome, {
-        position: [-2.66, BENCH_Y + 0.05, -0.74],
-        rotation: [0, 0, Math.PI / 2],
-        radialSegments: 18,
-        name: 'caliper-shaft',
-      }),
-    );
+    register('caliper', caliperGroup, 0.3);
+    register('micrometer', micrometer, 0.3);
+    register('thickness-gauge', feeler, 0.3);
+    register('dial-gauge', dialGroup, 0.22);
+    register('cylinder-gauge', cylGaugeGroup, 0.18);
 
-    /* ---------------- ② マイクロメータ + 活塞 ---------------- */
-    const micrometer = createMicrometer({
-      size: 0.5,
-      frameMaterial: mats.steelDark,
-      accentMaterial: mats.chrome,
-      name: 'micrometer',
-    });
-    micrometer.rotation.x = -Math.PI / 2;
-    micrometer.position.set(-1.35, BENCH_Y + 0.06, -1.05);
-    setPartId(micrometer, 'micrometer');
-    root.add(micrometer);
-    register('micrometer', micrometer);
-
-    const piston = createPiston(mats);
-    piston.position.set(-1.35, BENCH_Y, -0.72);
-    root.add(piston);
-
-    /* ---------------- ③ シックネス・ゲージ + 制动盘/刹车片 ---------------- */
-    const feeler = createFeelerGauge(mats, 6);
-    feeler.group.position.set(-0.16, BENCH_Y, -0.78);
-    setPartId(feeler.group, 'thickness-gauge');
-    root.add(feeler.group);
-    register('thickness-gauge', feeler.group);
-
-    const disc = createBrakeDisc({
-      radius: 0.2,
-      thickness: 0.04,
-      discMaterial: mats.aluminum,
-      caliperMaterial: mats.steelDark,
-      name: 'brake-disc',
-    });
-    disc.rotation.x = Math.PI / 2; // 平放在台面上
-    disc.position.set(0.46, BENCH_Y + 0.03, -0.74);
-    root.add(disc);
-    root.add(
-      createBoxMesh([0.16, 0.055, 0.22], mats.steelDark, {
-        position: [0.14, BENCH_Y + 0.03, -0.74],
-        name: 'brake-pad',
-      }),
-    );
-
-    /* ---------------- ④ ダイヤル・ゲージ + V 形块上的轴 ---------------- */
-    const dial = createDialGauge(mats, { radius: 0.13 });
-    dial.group.position.set(1.35, 1.47, -1.25); // 组原点在表头高度
-    setPartId(dial.group, 'dial-gauge');
-    root.add(dial.group);
-    register('dial-gauge', dial.group, 1, 0.22);
-
-    const shaft = createShaftOnBlocks(mats);
-    shaft.group.position.set(1.67, BENCH_Y, -1.25);
-    root.add(shaft.group);
-
-    /* ---------------- ⑤ シリンダ・ゲージ + 气缸体 ---------------- */
-    const block = createCylinderBlock(mats);
-    block.position.set(2.65, BENCH_Y, -1.15);
-    root.add(block);
-
-    const cylGauge = createCylinderGauge(mats);
-    cylGauge.group.position.set(2.65, BENCH_Y + 0.72, -1.15); // 组原点在表头高度
-    setPartId(cylGauge.group, 'cylinder-gauge');
-    root.add(cylGauge.group);
-    register('cylinder-gauge', cylGauge.group, 1, 0.18);
-
-    /* ---------------- 墙上的仪表 + 说明板 ---------------- */
+    /* ---------------- 墙上的仪表 + 说明板（CanvasTexture，动态） ---------------- */
     const gauge = createGauge({
       title: '測定値',
       unit: 'mm',
@@ -419,20 +394,31 @@ const scene: SceneDefinition = defineScene({
         e.cur += (target - e.cur) * Math.min(1, dt * 7);
         if (Math.abs(target - e.cur) < 0.001) e.cur = target;
         e.group.position.z = e.base.z + e.cur * e.focusZ;
-        e.group.scale.setScalar(e.baseScale * (1 + e.cur * 0.15));
+        e.group.scale.setScalar(1 + e.cur * 0.15);
       }
 
       // 2) 各量具的动作
       const ratio = rawValue / 60;
-      caliper.setOpen(ratio);
-      feeler.setBlade(Math.min(5, Math.max(0, Math.floor(rawValue / 10))));
-      cylGauge.setValue(ratio);
+      // ノギス：副尺滑动
+      caliperSlider.position.x = CALIPER_SLIDER_CLOSED_X + clamp(ratio, 0, 1) * CALIPER_TRAVEL;
+      // シックネス・ゲージ：选中薄片展开、其余扇形收拢
+      const bladeIndex = Math.min(5, Math.max(0, Math.floor(rawValue / 10)));
+      for (let i = 0; i < blades.length; i++) {
+        blades[i]!.rotation.y = i === bladeIndex ? 0 : (i - (blades.length - 1) / 2) * 0.22;
+      }
+      // シリンダ・ゲージ：指针 + 测头张开
+      const cylV = clamp(ratio, 0, 1);
+      cylNeedle.rotation.z = -0.85 + cylV * 1.7;
+      const spread = 0.1 + cylV * 0.03;
+      plungerL.position.x = CGAUGE_X - spread;
+      plungerR.position.x = CGAUGE_X + spread;
+      // ダイヤル・ゲージ：轴转动 / 指针
       if (spin) {
-        shaft.setAngle(elapsed * 2.2);
-        dial.setValue(0.5 + 0.32 * Math.sin(elapsed * 2.2));
+        shaftSpin.rotation.x = elapsed * 2.2;
+        dialNeedle.rotation.z = -0.85 + (0.5 + 0.32 * Math.sin(elapsed * 2.2)) * 1.7;
       } else {
-        shaft.setAngle(0.5);
-        dial.setValue(ratio);
+        shaftSpin.rotation.x = 0.5;
+        dialNeedle.rotation.z = -0.85 + clamp(ratio, 0, 1) * 1.7;
       }
 
       // 3) 仪表读数（含 0 点未确认时的偏移）

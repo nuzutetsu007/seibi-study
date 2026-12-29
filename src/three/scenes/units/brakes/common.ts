@@ -3,7 +3,7 @@
  * 只做“读 params + 改已经创建好的对象”，不在 update 里新建任何 THREE 对象。
  */
 import * as THREE from 'three';
-import { forEachMaterial, setPartId, type SceneParams, type Vec3Tuple } from '../../../kit';
+import { forEachMaterial, type SceneParams } from '../../../kit';
 
 /** 读取数值参数（带默认值 + 有限性检查） */
 export function num(params: SceneParams, key: string, fallback: number): number {
@@ -43,30 +43,23 @@ export function setSlot(slot: THREE.Object3D, active: boolean): void {
 }
 
 /**
- * 给“原点不在零件上”的对象（管路等）套一个定位锚点再 setPartId，
- * 这样 followPart 标签落在 anchor 处，而不是 root 原点。
+ * 写入自发光强度（只对专用 glow 材质的网格使用，避免改到共享材质）。
+ * 传 Mesh 或任意 Object3D（会遍历其下所有 Mesh，例如 Sculta 绑定后的 pivot Group）。
  */
-export function withAnchor(obj: THREE.Object3D, anchor: Vec3Tuple, partId: string): THREE.Group {
-  const wrap = new THREE.Group();
-  wrap.name = `anchor-${partId}`;
-  wrap.position.set(anchor[0], anchor[1], anchor[2]);
-  obj.position.set(
-    obj.position.x - anchor[0],
-    obj.position.y - anchor[1],
-    obj.position.z - anchor[2],
-  );
-  wrap.add(obj);
-  setPartId(wrap, partId);
-  return wrap;
-}
-
-/** 写入自发光强度（只对专用 glow 材质的网格使用，避免改到共享材质） */
-export function setGlow(meshes: THREE.Mesh[], value: number): void {
+export function setGlow(targets: THREE.Object3D[], value: number): void {
   const intensity = Math.min(4, Math.max(0, Number.isFinite(value) ? value : 0));
-  for (const mesh of meshes) {
+  const apply = (mesh: THREE.Mesh): void => {
     forEachMaterial(mesh, (m) => {
       const sm = m as THREE.MeshStandardMaterial;
       if (typeof sm.emissiveIntensity === 'number') sm.emissiveIntensity = intensity;
+    });
+  };
+  for (const target of targets) {
+    const mesh = target as THREE.Mesh;
+    if (mesh.isMesh) apply(mesh);
+    target.traverse((child) => {
+      const m = child as THREE.Mesh;
+      if (m.isMesh && m !== mesh) apply(m);
     });
   }
 }

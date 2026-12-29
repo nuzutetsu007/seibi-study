@@ -1,0 +1,251 @@
+# garage 3D 整備ガレージ（ホーム画面のヒーローシーン）（Sculta-Pipe）
+# 座標規約：sculta x = three.x, sculta y = -three.z, sculta z = three.y（単位：メートル）
+# エンジンは engineRoot（位置 (0, 0.9, 0.2)・1.15 倍）の変換を eng() で焼き込む。
+# 材質名 cyan_glow / lamp_glow / amber_glow / wall / dark_steel / mid_steel / toolbox /
+# pegboard / tool_steel / hammer_wood / car_body / headlight / taillight /
+# valve_cover / station_cap_0..7 / beam_glow は three.js 側で差し替える。
+
+def steel(p) = p | mat("steel", color=(0.604, 0.651, 0.698), metallic=0.85, roughness=0.35)
+def steel_dark(p) = p | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+def dark_metal(p) = p | mat("darkMetal", color=(0.169, 0.204, 0.251), metallic=0.6, roughness=0.55)
+def cast_iron(p) = p | mat("castIron", color=(0.29, 0.318, 0.357), metallic=0.5, roughness=0.75)
+def aluminum(p) = p | mat("aluminum", color=(0.761, 0.792, 0.827), metallic=0.9, roughness=0.28)
+def chrome(p) = p | mat("chrome", color=(0.875, 0.902, 0.933), metallic=0.95, roughness=0.15)
+def rubber(p) = p | mat("rubber", color=(0.106, 0.122, 0.149), metallic=0.0, roughness=0.95)
+def floor_mat(p) = p | mat("floor", color=(0.078, 0.102, 0.133), metallic=0.25, roughness=0.85)
+def glass_mat(p) = p | mat("glass", color=(0.561, 0.831, 0.910), metallic=0.1, roughness=0.08, alpha=0.18)
+def oil_mat(p) = p | mat("oil", color=(0.961, 0.647, 0.141), metallic=0.1, roughness=0.25, emissive=(0.961, 0.647, 0.141), emissive_strength=0.45)
+def cutaway(p) = p | mat("cutaway", color=(0.624, 0.706, 0.784), metallic=0.2, roughness=0.4, alpha=0.14)
+def cyan_glow(p) = p | mat("cyan_glow", color=(0.345, 0.769, 0.863), metallic=0.1, roughness=0.3, emissive=(0.345, 0.769, 0.863), emissive_strength=0.8)
+def lamp_glow(p) = p | mat("lamp_glow", color=(1.0, 0.949, 0.847), metallic=0.1, roughness=0.3, emissive=(1.0, 0.949, 0.847), emissive_strength=1.5)
+def amber_glow(p) = p | mat("amber_glow", color=(0.961, 0.647, 0.141), metallic=0.1, roughness=0.3, emissive=(0.961, 0.647, 0.141), emissive_strength=1.3)
+def beam_glow(p) = p | mat("beam_glow", color=(0.961, 0.647, 0.141), metallic=0.1, roughness=0.3, emissive=(0.961, 0.647, 0.141), emissive_strength=1.6)
+def wall(p) = p | mat("wall", color=(0.086, 0.114, 0.153), metallic=0.12, roughness=0.92)
+def dark_steel(p) = p | mat("dark_steel", color=(0.141, 0.176, 0.224), metallic=0.55, roughness=0.55)
+def mid_steel(p) = p | mat("mid_steel", color=(0.216, 0.259, 0.310), metallic=0.7, roughness=0.42)
+def toolbox(p) = p | mat("toolbox", color=(0.690, 0.278, 0.165), metallic=0.5, roughness=0.5)
+def pegboard(p) = p | mat("pegboard", color=(0.110, 0.149, 0.196), metallic=0.3, roughness=0.8)
+def tool_steel(p) = p | mat("tool_steel", color=(0.761, 0.792, 0.827), metallic=0.9, roughness=0.25)
+def hammer_wood(p) = p | mat("hammer_wood", color=(0.427, 0.290, 0.165), metallic=0.2, roughness=0.8)
+def car_body(p) = p | mat("car_body", color=(0.239, 0.314, 0.392), metallic=0.7, roughness=0.35)
+def headlight(p) = p | mat("headlight", color=(1.0, 0.914, 0.690), metallic=0.1, roughness=0.3, emissive=(1.0, 0.914, 0.690), emissive_strength=1.2)
+def taillight(p) = p | mat("taillight", color=(1.0, 0.302, 0.302), metallic=0.1, roughness=0.3, emissive=(1.0, 0.302, 0.302), emissive_strength=1.0)
+def valve_cover(p) = p | mat("valve_cover", color=(0.165, 0.200, 0.251), metallic=0.6, roughness=0.5)
+def station_cap_0(p) = p | mat("station_cap_0", color=(0.961, 0.647, 0.141), metallic=0.2, roughness=0.35, emissive=(0.961, 0.647, 0.141), emissive_strength=0.6)
+def station_cap_done(p) = p | mat("station_cap_rest", color=(0.184, 0.373, 0.455), metallic=0.2, roughness=0.35, emissive=(0.345, 0.769, 0.863), emissive_strength=0.1)
+
+# エンジンの配置変換（engineRoot: 位置 (0, 0.9, 0.2)、スケール 1.15）
+def eng(p) = p | scale(1.15, 1.15, 1.15) | move(0, -0.2, 0.9)
+
+# ================================================================
+# 1. 建屋：床・壁・照明
+# ================================================================
+bld_floor = floor_mat(box(13, 8.6, 0.3, at=(0, 0, -0.15)))
+bld_edge_front = cyan_glow(box(12.9, 0.09, 0.05, at=(0, -4.26, 0.01)))
+bld_edge_back = cyan_glow(box(12.9, 0.09, 0.05, at=(0, 4.22, 0.01)))
+bld_edge_left = cyan_glow(box(0.09, 8.5, 0.05, at=(-6.46, 0, 0.01)))
+bld_edge_right = cyan_glow(box(0.09, 8.5, 0.05, at=(6.46, 0, 0.01)))
+bld_wall_back = wall(box(13, 0.26, 3.8, at=(0, 4.0, 1.9)))
+bld_wall_left = wall(box(0.26, 8.6, 3.8, at=(-6.4, 0, 1.9)))
+bld_cornice = dark_steel(box(12.8, 0.1, 0.12, at=(0, 3.85, 3.62)))
+bld_moulding = cyan_glow(box(12.6, 0.06, 0.06, at=(0, 3.82, 3.52)))
+bld_skirting = dark_steel(box(12.8, 0.08, 0.5, at=(0, 3.86, 0.25)))
+group("building", [
+    "bld_floor", "bld_edge_front", "bld_edge_back", "bld_edge_left", "bld_edge_right",
+    "bld_wall_back", "bld_wall_left", "bld_cornice", "bld_moulding", "bld_skirting"
+  ])
+
+# 吊り下げ作業灯（2 本。three.js 側で lightOn により発光を切り替える）
+bld_light_bar_0 = lamp_glow(box(4.0, 0.22, 0.09, at=(-3.2, -0.6, 3.32)))
+bld_light_bar_1 = lamp_glow(box(4.0, 0.22, 0.09, at=(3.2, -0.6, 3.32)))
+bld_hangers = dark_metal(cyl(0.012, 0.5, segs=6, at=[
+    (-4.8, -0.6, 3.58), (-1.6, -0.6, 3.58), (1.6, -0.6, 3.58), (4.8, -0.6, 3.58)
+  ]))
+
+# ================================================================
+# 2. 中央：整備台 + エンジン剖面（ヒーロー）
+# ================================================================
+ped_pedestal = dark_steel(cone(1.42, 1.36, 0.56, segs=32, at=(0, -0.2, 0.28)))
+ped_top = mid_steel(cyl(1.44, 0.08, segs=32, at=(0, -0.2, 0.6)))
+ped_ring = amber_glow(pipe(1.215, 1.145, 0.07, segs=40, at=(0, -0.2, 0.67)))
+ped_stand_box = dark_steel(box(1.7, 1.0, 0.26, at=(0, -0.2, 0.77)))
+
+# ---------------- エンジン ----------------
+eng_block = cutaway(eng(box(1.8, 0.8, 1.0, at=(0, 0, 0.5))))
+eng_rear_plate = cast_iron(eng(box(1.8, 0.06, 1.0, at=(0, 0.37, 0.5))))
+eng_ribs = cast_iron(eng(box(0.07, 0.8, 1.0, at=[(-0.92, 0, 0.5), (0.92, 0, 0.5)])))
+eng_gasket = steel(eng(box(1.84, 0.82, 0.04, at=(0, 0, 1.01))))
+eng_head = cutaway(eng(box(1.9, 0.7, 0.22, at=(0, 0, 1.11))))
+eng_valve_cover = valve_cover(eng(box(1.78, 0.62, 0.14, at=(0, 0, 1.29))))
+eng_cover_stripe = amber_glow(eng(box(1.2, 0.1, 0.03, at=(0, 0, 1.37))))
+group("engine/eng_head_group", ["eng_head", "eng_valve_cover", "eng_cover_stripe"])
+
+eng_piston_0 = aluminum(eng(cyl(0.11, 0.18, segs=18, at=(-0.6, 0, 0.68))))
+eng_ring_0 = dark_metal(eng(pipe(0.123, 0.101, 0.022, segs=16, at=(-0.6, 0, 0.74))))
+group("engine/eng_piston_0", ["eng_piston_0", "eng_ring_0"])
+eng_piston_1 = aluminum(eng(cyl(0.11, 0.18, segs=18, at=(-0.2, 0, 0.68))))
+eng_ring_1 = dark_metal(eng(pipe(0.123, 0.101, 0.022, segs=16, at=(-0.2, 0, 0.74))))
+group("engine/eng_piston_1", ["eng_piston_1", "eng_ring_1"])
+eng_piston_2 = aluminum(eng(cyl(0.11, 0.18, segs=18, at=(0.2, 0, 0.68))))
+eng_ring_2 = dark_metal(eng(pipe(0.123, 0.101, 0.022, segs=16, at=(0.2, 0, 0.74))))
+group("engine/eng_piston_2", ["eng_piston_2", "eng_ring_2"])
+eng_piston_3 = aluminum(eng(cyl(0.11, 0.18, segs=18, at=(0.6, 0, 0.68))))
+eng_ring_3 = dark_metal(eng(pipe(0.123, 0.101, 0.022, segs=16, at=(0.6, 0, 0.74))))
+group("engine/eng_piston_3", ["eng_piston_3", "eng_ring_3"])
+
+eng_rod_0 = steel_dark(eng(box(0.05, 0.08, 1, at=(-0.6, 0, 0.3))))
+eng_rod_1 = steel_dark(eng(box(0.05, 0.08, 1, at=(-0.2, 0, 0.3))))
+eng_rod_2 = steel_dark(eng(box(0.05, 0.08, 1, at=(0.2, 0, 0.3))))
+eng_rod_3 = steel_dark(eng(box(0.05, 0.08, 1, at=(0.6, 0, 0.3))))
+
+eng_crank_shaft = steel_dark(eng(cyl(0.045, 1.9, segs=12, axis=x, at=(0, 0, 0.28))))
+eng_crank_pin_0 = steel_dark(eng(cyl(0.04, 0.16, segs=10, axis=x, at=(-0.6, 0, 0.39))))
+eng_crank_web_0 = steel_dark(eng(box(0.045, 0.12, 0.26, at=[(-0.69, 0, 0.335), (-0.51, 0, 0.335)])))
+eng_crank_pin_1 = steel_dark(eng(cyl(0.04, 0.16, segs=10, axis=x, at=(-0.2, 0, 0.17))))
+eng_crank_web_1 = steel_dark(eng(box(0.045, 0.12, 0.26, at=[(-0.29, 0, 0.225), (-0.11, 0, 0.225)])))
+eng_crank_pin_2 = steel_dark(eng(cyl(0.04, 0.16, segs=10, axis=x, at=(0.2, 0, 0.17))))
+eng_crank_web_2 = steel_dark(eng(box(0.045, 0.12, 0.26, at=[(0.11, 0, 0.225), (0.29, 0, 0.225)])))
+eng_crank_pin_3 = steel_dark(eng(cyl(0.04, 0.16, segs=10, axis=x, at=(0.6, 0, 0.39))))
+eng_crank_web_3 = steel_dark(eng(box(0.045, 0.12, 0.26, at=[(0.51, 0, 0.335), (0.69, 0, 0.335)])))
+eng_flywheel = steel_dark(eng(cyl(0.2, 0.07, segs=20, axis=x, at=(1.0, 0, 0.28))))
+eng_fly_mark = amber_glow(eng(box(0.07, 0.1, 0.04, at=(1.01, 0, 0.43))))
+group("engine/eng_crank", [
+    "eng_crank_shaft", "eng_crank_pin_0", "eng_crank_web_0", "eng_crank_pin_1",
+    "eng_crank_web_1", "eng_crank_pin_2", "eng_crank_web_2", "eng_crank_pin_3",
+    "eng_crank_web_3", "eng_flywheel", "eng_fly_mark"
+  ])
+
+eng_in_runner_0 = eng(aluminum(tube([(-0.6000, 0.4400, 1.3200), (-0.6000, 0.4263, 1.2877), (-0.6000, 0.4113, 1.2561), (-0.6000, 0.3897, 1.2285), (-0.6000, 0.3639, 1.2048), (-0.6000, 0.3368, 1.1826), (-0.6000, 0.3100, 1.1600)], r=0.04, segs=8)))
+eng_ex_runner_0 = eng(cast_iron(tube([(-0.6000, -0.3100, 1.1600), (-0.6000, -0.3357, 1.1683), (-0.6000, -0.3614, 1.1765), (-0.6000, -0.3870, 1.1851), (-0.6000, -0.4121, 1.1951), (-0.6000, -0.4362, 1.2073), (-0.6000, -0.4600, 1.2200)], r=0.045, segs=8)))
+eng_in_runner_1 = eng(aluminum(tube([(-0.2000, 0.4400, 1.3200), (-0.2000, 0.4263, 1.2877), (-0.2000, 0.4113, 1.2561), (-0.2000, 0.3897, 1.2285), (-0.2000, 0.3639, 1.2048), (-0.2000, 0.3368, 1.1826), (-0.2000, 0.3100, 1.1600)], r=0.04, segs=8)))
+eng_ex_runner_1 = eng(cast_iron(tube([(-0.2000, -0.3100, 1.1600), (-0.2000, -0.3357, 1.1683), (-0.2000, -0.3614, 1.1765), (-0.2000, -0.3870, 1.1851), (-0.2000, -0.4121, 1.1951), (-0.2000, -0.4362, 1.2073), (-0.2000, -0.4600, 1.2200)], r=0.045, segs=8)))
+eng_in_runner_2 = eng(aluminum(tube([(0.2000, 0.4400, 1.3200), (0.2000, 0.4263, 1.2877), (0.2000, 0.4113, 1.2561), (0.2000, 0.3897, 1.2285), (0.2000, 0.3639, 1.2048), (0.2000, 0.3368, 1.1826), (0.2000, 0.3100, 1.1600)], r=0.04, segs=8)))
+eng_ex_runner_2 = eng(cast_iron(tube([(0.2000, -0.3100, 1.1600), (0.2000, -0.3357, 1.1683), (0.2000, -0.3614, 1.1765), (0.2000, -0.3870, 1.1851), (0.2000, -0.4121, 1.1951), (0.2000, -0.4362, 1.2073), (0.2000, -0.4600, 1.2200)], r=0.045, segs=8)))
+eng_in_runner_3 = eng(aluminum(tube([(0.6000, 0.4400, 1.3200), (0.6000, 0.4263, 1.2877), (0.6000, 0.4113, 1.2561), (0.6000, 0.3897, 1.2285), (0.6000, 0.3639, 1.2048), (0.6000, 0.3368, 1.1826), (0.6000, 0.3100, 1.1600)], r=0.04, segs=8)))
+eng_ex_runner_3 = eng(cast_iron(tube([(0.6000, -0.3100, 1.1600), (0.6000, -0.3357, 1.1683), (0.6000, -0.3614, 1.1765), (0.6000, -0.3870, 1.1851), (0.6000, -0.4121, 1.1951), (0.6000, -0.4362, 1.2073), (0.6000, -0.4600, 1.2200)], r=0.045, segs=8)))
+eng_in_plenum = aluminum(eng(cyl(0.07, 1.7, segs=14, axis=x, at=(0, 0.44, 1.34))))
+group("engine/eng_manifold_in", ["eng_in_plenum", "eng_in_runner_0", "eng_in_runner_1", "eng_in_runner_2", "eng_in_runner_3"])
+eng_ex_collector = cast_iron(eng(cyl(0.075, 1.7, segs=14, axis=x, at=(0, -0.46, 1.22))))
+group("engine/eng_manifold_ex", ["eng_ex_collector", "eng_ex_runner_0", "eng_ex_runner_1", "eng_ex_runner_2", "eng_ex_runner_3"])
+
+group("engine", [
+    "eng_gasket", "eng_block", "eng_rear_plate", "eng_ribs",
+    "eng_rod_0", "eng_rod_1", "eng_rod_2", "eng_rod_3"
+  ])
+
+# ================================================================
+# 3. 左：作業台 + 工具壁
+# ================================================================
+bench_top = mid_steel(box(2.8, 1.1, 0.12, at=(-3.9, 3.2, 0.92)))
+bench_legs = dark_steel(box(0.1, 0.1, 0.86, at=[
+    (-5.1, 3.65, 0.43), (-5.1, 2.75, 0.43), (-2.7, 3.65, 0.43), (-2.7, 2.75, 0.43)
+  ]))
+bench_rack = dark_steel(box(2.5, 0.9, 0.06, at=(-3.9, 3.2, 0.3)))
+bench_toolbox = toolbox(box(0.92, 0.5, 0.44, at=(-4.6, 3.3, 1.2)))
+bench_toolbox_strips = chrome(box(0.86, 0.02, 0.02, at=[
+    (-4.6, 3.04, 1.08), (-4.6, 3.04, 1.2), (-4.6, 3.04, 1.32)
+  ]))
+bench_lamp_post = dark_metal(cyl(0.03, 0.5, segs=8, at=(-3.05, 3.35, 1.22)))
+bench_lamp = lamp_glow(sphere(0.1, segs=10, at=(-3.05, 3.28, 1.46)))
+group("bench", [
+    "bench_top", "bench_legs", "bench_rack", "bench_toolbox",
+    "bench_toolbox_strips", "bench_lamp_post", "bench_lamp"
+  ])
+
+# 工具壁（ペグボードは partId を付けない＝ハイライトで板ごと塗り潰さない）
+pegboard = pegboard(box(4.2, 0.1, 1.8, at=(-3.0, 3.84, 2.35)))
+tw_shelf_a = mid_steel(box(4.2, 0.26, 0.07, at=(-3.0, 3.72, 1.62)))
+tw_shelf_b = mid_steel(box(4.2, 0.26, 0.07, at=(-3.0, 3.72, 3.14)))
+tw_wrench_h0 = tool_steel(box(0.075, 0.035, 0.6, at=(-4.65, 3.78, 2.35)))
+tw_wrench_j0 = tool_steel(pipe(0.103, 0.047, 0.056, segs=16, axis=y, at=(-4.65, 3.78, 2.7)))
+tw_wrench_h1 = tool_steel(box(0.075, 0.035, 0.5, at=(-4.32, 3.78, 2.35)))
+tw_wrench_j1 = tool_steel(pipe(0.103, 0.047, 0.056, segs=16, axis=y, at=(-4.32, 3.78, 2.65)))
+tw_wrench_h2 = tool_steel(box(0.075, 0.035, 0.42, at=(-4.02, 3.78, 2.35)))
+tw_wrench_j2 = tool_steel(pipe(0.103, 0.047, 0.056, segs=16, axis=y, at=(-4.02, 3.78, 2.61)))
+tw_driver_h0 = toolbox(box(0.1, 0.07, 0.24, at=(-3.55, 3.78, 2.55)))
+tw_driver_s0 = tool_steel(box(0.03, 0.03, 0.34, at=(-3.55, 3.78, 2.25)))
+tw_driver_h1 = toolbox(box(0.1, 0.07, 0.24, at=(-3.3, 3.78, 2.55)))
+tw_driver_s1 = tool_steel(box(0.03, 0.03, 0.34, at=(-3.3, 3.78, 2.25)))
+tw_hammer_h = hammer_wood(box(0.07, 0.05, 0.62, at=(-2.85, 3.78, 2.3)))
+tw_hammer_head = tool_steel(box(0.26, 0.09, 0.11, at=(-2.85, 3.78, 2.62)))
+tw_oil_can_a = oil_mat(cyl(0.11, 0.26, segs=14, at=(-4.5, 3.72, 1.79)))
+tw_oil_can_b = oil_mat(cyl(0.11, 0.26, segs=14, at=(-4.1, 3.72, 1.79)))
+group("tool_wall", [
+    "tw_shelf_a", "tw_shelf_b",
+    "tw_wrench_h0", "tw_wrench_j0", "tw_wrench_h1", "tw_wrench_j1", "tw_wrench_h2", "tw_wrench_j2",
+    "tw_driver_h0", "tw_driver_s0", "tw_driver_h1", "tw_driver_s1",
+    "tw_hammer_h", "tw_hammer_head", "tw_oil_can_a", "tw_oil_can_b"
+  ])
+
+# ================================================================
+# 4. 右：四柱リフト + クルマ
+# ================================================================
+lift_platform = mid_steel(box(3.5, 1.7, 0.14, at=(3.9, 0, 1.5)))
+lift_posts = dark_steel(box(0.26, 0.26, 3.1, at=[
+    (2.7, 0.95, 1.55), (2.7, -0.95, 1.55), (5.1, 0.95, 1.55), (5.1, -0.95, 1.55)
+  ]))
+lift_feet = mid_steel(box(0.5, 0.5, 0.08, at=[
+    (2.7, 0.95, 0.04), (2.7, -0.95, 0.04), (5.1, 0.95, 0.04), (5.1, -0.95, 0.04)
+  ]))
+lift_beams = mid_steel(box(2.7, 0.2, 0.16, at=[(3.9, 0.95, 3.07), (3.9, -0.95, 3.07)]))
+lift_car_body = car_body(box(2.9, 1.44, 0.46, at=(3.9, 0, 2.0)))
+lift_cabin = car_body(box(1.5, 1.3, 0.42, at=(3.95, 0, 2.44)))
+lift_glass = glass_mat(box(1.52, 1.32, 0.26, at=(3.95, 0, 2.46)))
+lift_wheels = rubber(cyl(0.28, 0.2, segs=18, axis=y, at=[
+    (2.95, 0.74, 1.85), (2.95, -0.74, 1.85), (4.85, 0.74, 1.85), (4.85, -0.74, 1.85)
+  ]))
+lift_headlights = headlight(box(0.05, 0.22, 0.1, at=[(5.33, 0.48, 2.06), (5.33, -0.48, 2.06)]))
+lift_taillights = taillight(box(0.05, 0.2, 0.09, at=[(2.47, 0.48, 2.06), (2.47, -0.48, 2.06)]))
+group("lift", [
+    "lift_platform", "lift_posts", "lift_feet", "lift_beams", "lift_car_body",
+    "lift_cabin", "lift_glass", "lift_wheels", "lift_headlights", "lift_taillights"
+  ])
+
+# ================================================================
+# 5. 手前：第 1〜8 章の発光地標（数字プレートは three.js 側の CanvasTexture）
+# ================================================================
+st_rail = dark_steel(box(11.0, 0.16, 0.05, at=(0.7, -3.0, 0.03)))
+st_base_0 = dark_steel(cone(0.24, 0.2, 0.08, segs=18, at=(-4.2, -3.0, 0.04)))
+st_post_0 = mid_steel(cone(0.11, 0.09, 0.4, segs=16, at=(-4.2, -3.0, 0.28)))
+st_cap_0 = station_cap_0(sphere(0.1, segs=12, at=(-4.2, -3.0, 0.52)))
+st_base_1 = dark_steel(cone(0.24, 0.2, 0.08, segs=18, at=(-2.8, -3.0, 0.04)))
+st_post_1 = mid_steel(cone(0.11, 0.09, 0.4, segs=16, at=(-2.8, -3.0, 0.28)))
+st_cap_1 = station_cap_done(sphere(0.1, segs=12, at=(-2.8, -3.0, 0.52)))
+st_base_2 = dark_steel(cone(0.24, 0.2, 0.08, segs=18, at=(-1.4, -3.0, 0.04)))
+st_post_2 = mid_steel(cone(0.11, 0.09, 0.4, segs=16, at=(-1.4, -3.0, 0.28)))
+st_cap_2 = station_cap_done(sphere(0.1, segs=12, at=(-1.4, -3.0, 0.52)))
+st_base_3 = dark_steel(cone(0.24, 0.2, 0.08, segs=18, at=(0, -3.0, 0.04)))
+st_post_3 = mid_steel(cone(0.11, 0.09, 0.4, segs=16, at=(0, -3.0, 0.28)))
+st_cap_3 = station_cap_done(sphere(0.1, segs=12, at=(0, -3.0, 0.52)))
+st_base_4 = dark_steel(cone(0.24, 0.2, 0.08, segs=18, at=(1.4, -3.0, 0.04)))
+st_post_4 = mid_steel(cone(0.11, 0.09, 0.4, segs=16, at=(1.4, -3.0, 0.28)))
+st_cap_4 = station_cap_done(sphere(0.1, segs=12, at=(1.4, -3.0, 0.52)))
+st_base_5 = dark_steel(cone(0.24, 0.2, 0.08, segs=18, at=(2.8, -3.0, 0.04)))
+st_post_5 = mid_steel(cone(0.11, 0.09, 0.4, segs=16, at=(2.8, -3.0, 0.28)))
+st_cap_5 = station_cap_done(sphere(0.1, segs=12, at=(2.8, -3.0, 0.52)))
+st_base_6 = dark_steel(cone(0.24, 0.2, 0.08, segs=18, at=(4.2, -3.0, 0.04)))
+st_post_6 = mid_steel(cone(0.11, 0.09, 0.4, segs=16, at=(4.2, -3.0, 0.28)))
+st_cap_6 = station_cap_done(sphere(0.1, segs=12, at=(4.2, -3.0, 0.52)))
+st_base_7 = dark_steel(cone(0.24, 0.2, 0.08, segs=18, at=(5.6, -3.0, 0.04)))
+st_post_7 = mid_steel(cone(0.11, 0.09, 0.4, segs=16, at=(5.6, -3.0, 0.28)))
+st_cap_7 = station_cap_done(sphere(0.1, segs=12, at=(5.6, -3.0, 0.52)))
+group("stations", [
+    "st_rail",
+    "st_base_0", "st_post_0", "st_cap_0", "st_base_1", "st_post_1", "st_cap_1",
+    "st_base_2", "st_post_2", "st_cap_2", "st_base_3", "st_post_3", "st_cap_3",
+    "st_base_4", "st_post_4", "st_cap_4", "st_base_5", "st_post_5", "st_cap_5",
+    "st_base_6", "st_post_6", "st_cap_6", "st_base_7", "st_post_7", "st_cap_7"
+  ])
+
+# 選択中工位の光のビーム（three.js 側で visible を切り替える）
+st_beam_0 = beam_glow(cone(0.09, 0.05, 2.4, segs=10, at=(-4.2, -3.0, 1.7)))
+st_beam_1 = beam_glow(cone(0.09, 0.05, 2.4, segs=10, at=(-2.8, -3.0, 1.7)))
+st_beam_2 = beam_glow(cone(0.09, 0.05, 2.4, segs=10, at=(-1.4, -3.0, 1.7)))
+st_beam_3 = beam_glow(cone(0.09, 0.05, 2.4, segs=10, at=(0, -3.0, 1.7)))
+st_beam_4 = beam_glow(cone(0.09, 0.05, 2.4, segs=10, at=(1.4, -3.0, 1.7)))
+st_beam_5 = beam_glow(cone(0.09, 0.05, 2.4, segs=10, at=(2.8, -3.0, 1.7)))
+st_beam_6 = beam_glow(cone(0.09, 0.05, 2.4, segs=10, at=(4.2, -3.0, 1.7)))
+st_beam_7 = beam_glow(cone(0.09, 0.05, 2.4, segs=10, at=(5.6, -3.0, 1.7)))
+
+# タイヤの山（小道具）
+tires = rubber(pipe(0.46, 0.22, 0.24, segs=22, at=[(-1.9, -1.75, 0.15), (-1.9, -1.75, 0.41)]))

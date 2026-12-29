@@ -6,25 +6,20 @@
  */
 import * as THREE from 'three';
 import {
-  createBackWall,
-  createBoxMesh,
-  createCylinderMesh,
   createFlow,
   createGauge,
   createGlowMaterial,
   createMaterials,
-  createSphereMesh,
-  createTorusMesh,
-  createTubeMesh,
   defineScene,
   disposeMaterials,
   disposeObject,
+  loadScultaModel,
   setPartId,
   type SceneDefinition,
   type SceneInstance,
   type SceneParams,
 } from '../../kit';
-import { benchPoint, clamp01, createFluidContainer, createReadoutBoard, createWorkStation } from './mat-a/common';
+import { clamp01, createReadoutBoard } from './mat-a/common';
 
 type OilKey = 'mineral' | 'synthetic';
 
@@ -215,200 +210,43 @@ const scene: SceneDefinition = defineScene({
     },
   ],
 
-  build(ctx): SceneInstance {
-    void ctx;
+  async build(ctx): Promise<SceneInstance> {
     const mats = createMaterials();
-    const root = new THREE.Group();
-    root.name = 'mat-02-root';
 
-    /* ---------------- 工位 ---------------- */
-    const station = createWorkStation({
-      platformWidth: 6.2,
-      platformDepth: 3.6,
-      benchWidth: 3.6,
-      benchDepth: 0.85,
-      benchHeight: 0.85,
-      benchX: 0,
-      benchZ: -1.05,
+    /* ---------------- 液体・グリースの自発光材質（Sculta の名前付き材質へ差し替え） ---------------- */
+    const oilLiquidMat = createGlowMaterial(OIL_COLOR, 0.55, { opacity: 0.86, transparent: true });
+    const wasteOilMat = createGlowMaterial(0x4a3b2a, 0.45, { opacity: 0.8, transparent: true });
+    const greaseMat = createGlowMaterial(0xd9c25a, 0.4);
+
+    /* ---------------- Sculta 模型：工位 + 瓶 / 廃油ドラム / グリースガン / 軸受 / 粘度装置 ---------------- */
+    const model = await loadScultaModel('mat-02', {
+      mats,
+      rootName: 'mat-02-root',
+      materials: { oil_liquid: oilLiquidMat, waste_oil: wasteOilMat, grease_lamp: greaseMat },
+      bindings: {
+        oil_bottle: 'engine-oil',
+        oil_bottle_liquid: { pivot: [-1.35, 0.87, -1.1], noPartId: true },
+        oil_bottle_band: { noPartId: true },
+        waste_oil_drum: 'waste-oil',
+        grease_gun: 'grease',
+        bearing: 'bearing',
+        viscosity_tube: 'viscosity',
+        beaker_liquid: { pivot: [1.33, 0.87, -1.1], noPartId: true },
+      },
+      hotspots: ctx.hotspots,
     });
-    root.add(station.group);
-    root.add(createBackWall({ width: 6.6, height: 3.0, position: [0, 1.5, -2.1] }));
+    const root = model.root;
 
-    /* ---------------- エンジンオイルの瓶 / 廃油ドラム ---------------- */
-    const oilPos = benchPoint(station, -1.35, -0.05);
-    const oilBottle = createFluidContainer({
-      shape: 'bottle',
-      radius: 0.18,
-      height: 0.56,
-      shellMaterial: mats.glass,
-      color: OIL_COLOR,
-      level: 0.7,
-      name: 'oil-bottle',
-    });
-    oilBottle.group.position.set(oilPos[0], oilPos[1], oilPos[2]);
-    oilBottle.group.add(
-      createCylinderMesh(0.06, 0.075, 0.07, mats.plastic, { position: [0, 0.6, 0], radialSegments: 12, name: 'cap' }),
-    );
-    setPartId(oilBottle.group, 'engine-oil');
-    root.add(oilBottle.group);
+    const bottleLiquid = model.find('oil_bottle_liquid');
+    const bottleBand = model.find('oil_bottle_band');
+    const beakerLiquid = model.find('beaker_liquid');
 
-    const wastePos: [number, number, number] = [2.3, 0, -0.6];
-    const wasteDrum = createFluidContainer({
-      shape: 'drum',
-      radius: 0.3,
-      height: 0.75,
-      shellMaterial: mats.steelDark,
-      color: 0x4a3b2a,
-      level: 0.5,
-      name: 'waste-oil-drum',
-    });
-    wasteDrum.group.position.set(wastePos[0], wastePos[1], wastePos[2]);
-    setPartId(wasteDrum.group, 'waste-oil');
-    root.add(wasteDrum.group);
-
-    /* ---------------- グリースガン（グリース + ノズル） ---------------- */
-    const greaseMaterial = createGlowMaterial(0xd9c25a, 0.4);
-    const greasePos = benchPoint(station, -0.55, -0.05);
-    const greaseGun = new THREE.Group();
-    greaseGun.name = 'grease-gun';
-    greaseGun.position.set(greasePos[0], greasePos[1], greasePos[2]);
-    greaseGun.add(
-      createCylinderMesh(0.085, 0.085, 0.42, mats.steel, {
-        position: [0, 0.24, 0],
-        rotation: [0, 0, -0.32],
-        radialSegments: 14,
-        name: 'barrel',
-      }),
-    );
-    greaseGun.add(createBoxMesh([0.12, 0.1, 0.13], mats.steelDark, { position: [-0.05, 0.45, 0], name: 'head' }));
-    greaseGun.add(
-      createBoxMesh([0.05, 0.26, 0.06], mats.plastic, {
-        position: [0.17, 0.1, 0],
-        rotation: [0, 0, -0.18],
-        name: 'grip',
-      }),
-    );
-    greaseGun.add(
-      createBoxMesh([0.06, 0.2, 0.05], mats.plastic, {
-        position: [-0.2, 0.14, 0],
-        rotation: [0, 0, 0.3],
-        name: 'lever',
-      }),
-    );
-    greaseGun.add(
-      createTubeMesh(
-        [
-          [-0.05, 0.5, 0],
-          [0.1, 0.56, 0.02],
-          [0.24, 0.5, 0.04],
-        ],
-        0.026,
-        mats.rubber,
-        { tubularSegments: 20, radialSegments: 8, name: 'grease-hose' },
-      ),
-    );
-    greaseGun.add(
-      createCylinderMesh(0.03, 0.022, 0.1, mats.chrome, {
-        position: [0.29, 0.46, 0.04],
-        rotation: [0, 0, 1.15],
-        radialSegments: 10,
-        name: 'coupler',
-      }),
-    );
-    greaseGun.add(createSphereMesh(0.045, greaseMaterial, { position: [0.34, 0.42, 0.04], segments: 12, name: 'grease-blob' }));
-    setPartId(greaseGun, 'grease');
-    root.add(greaseGun);
-
-    /* ---------------- 車輪軸受（グリースを使う部位） ---------------- */
-    const bearingPos = benchPoint(station, 0.15, 0.02);
-    const bearing = new THREE.Group();
-    bearing.name = 'bearing';
-    bearing.position.set(bearingPos[0], bearingPos[1], bearingPos[2]);
-    bearing.add(
-      createTorusMesh(0.15, 0.035, mats.chrome, {
-        position: [0, 0.045, 0],
-        rotation: [Math.PI / 2, 0, 0],
-        radialSegments: 10,
-        tubularSegments: 20,
-        name: 'outer-ring',
-      }),
-    );
-    bearing.add(
-      createTorusMesh(0.075, 0.028, mats.steel, {
-        position: [0, 0.045, 0],
-        rotation: [Math.PI / 2, 0, 0],
-        radialSegments: 10,
-        tubularSegments: 18,
-        name: 'inner-ring',
-      }),
-    );
-    for (let i = 0; i < 5; i += 1) {
-      const a = (i / 5) * Math.PI * 2;
-      bearing.add(
-        createSphereMesh(0.03, mats.steel, {
-          position: [Math.cos(a) * 0.105, 0.045, Math.sin(a) * 0.105],
-          segments: 10,
-          name: 'ball',
-        }),
-      );
-    }
-    bearing.add(createSphereMesh(0.04, greaseMaterial, { position: [0.12, 0.1, 0.1], segments: 10, name: 'grease' }));
-    setPartId(bearing, 'bearing');
-    root.add(bearing);
-
-    /* ---------------- 粘度の演示装置：支持柱 + 傾斜した透明管 + 集めるビーカー ---------------- */
-    const postPos = benchPoint(station, 0.55, -0.05);
-    const stand = createBoxMesh([0.09, 0.03, 0.18], mats.darkMetal, {
-      position: [postPos[0], postPos[1] + 0.015, postPos[2]],
-      name: 'stand-base',
-    });
-    root.add(stand);
-    root.add(
-      createCylinderMesh(0.035, 0.035, 0.92, mats.steelDark, {
-        position: [postPos[0], postPos[1] + 0.46, postPos[2]],
-        radialSegments: 10,
-        name: 'stand-post',
-      }),
-    );
-    root.add(
-      createBoxMesh([0.22, 0.05, 0.06], mats.steelDark, {
-        position: [postPos[0] + 0.08, postPos[1] + 0.86, postPos[2]],
-        name: 'stand-clamp',
-      }),
-    );
-
-    const tubeTop: [number, number, number] = [postPos[0] + 0.12, postPos[1] + 0.82, postPos[2]];
-    const tubeBottom: [number, number, number] = [postPos[0] + 0.78, postPos[1] + 0.27, postPos[2]];
-    const tubeMesh = createTubeMesh(
-      [
-        tubeTop,
-        [
-          (tubeTop[0] + tubeBottom[0]) / 2,
-          (tubeTop[1] + tubeBottom[1]) / 2,
-          tubeTop[2],
-        ],
-        tubeBottom,
-      ],
-      0.07,
-      mats.glass,
-      { tubularSegments: 24, radialSegments: 12, name: 'viscosity-tube' },
-    );
-    setPartId(tubeMesh, 'viscosity');
-    root.add(tubeMesh);
-    // 上のじょうご
-    root.add(
-      createCylinderMesh(0.16, 0.075, 0.18, mats.glass, {
-        position: [tubeTop[0], tubeTop[1] + 0.08, tubeTop[2]],
-        radialSegments: 14,
-        name: 'funnel',
-      }),
-    );
-    // 油の流れ（速度が粘度で変わる）
+    /* ---------------- 油の流れ（粘度で速度が変わる；Points 効果は three.js 側） ---------------- */
     const oilFlow = createFlow({
       paths: [
         [
-          [tubeTop[0], tubeTop[1] + 0.04, tubeTop[2]],
-          [tubeBottom[0], tubeBottom[1], tubeBottom[2]],
+          [0.67, 1.71, -1.1],
+          [1.33, 1.12, -1.1],
         ],
       ],
       color: OIL_COLOR,
@@ -417,21 +255,8 @@ const scene: SceneDefinition = defineScene({
       speed: 0.3,
     });
     root.add(oilFlow.group);
-    // 受けのビーカー
-    const beaker = createFluidContainer({
-      shape: 'bottle',
-      radius: 0.13,
-      height: 0.3,
-      shellMaterial: mats.glass,
-      color: OIL_COLOR,
-      level: 0.4,
-      band: false,
-      name: 'oil-beaker',
-    });
-    beaker.group.position.set(tubeBottom[0], station.benchTop, tubeBottom[2]);
-    root.add(beaker.group);
 
-    /* ---------------- 温度・粘度ゲージと SAE ボード ---------------- */
+    /* ---------------- 温度・粘度ゲージと SAE ボード（CanvasTexture，動的読み取り） ---------------- */
     const tempGauge = createGauge({
       title: '温度',
       unit: '°C',
@@ -473,11 +298,20 @@ const scene: SceneDefinition = defineScene({
       canvasHeight: 250,
       titleSize: 28,
       fontSize: 22,
-      post: true,
-      postMaterial: mats.steelDark,
+      post: false,
     });
     setPartId(board.group, 'sae');
     root.add(board.group);
+
+    /* ---------------- 液位ヘルパー ---------------- */
+    const BOTTLE_MAX = 0.4144 * 0.94; // 瓶の液体最大高さ
+    const BEAKER_MAX = 0.222 * 0.94; // ビーカーの液体最大高さ
+
+    const setLiquid = (node: THREE.Object3D, band: THREE.Object3D | null, maxHeight: number, level: number): void => {
+      node.visible = level > 0.002;
+      node.scale.set(1, Math.max(0.001, maxHeight * level), 1);
+      if (band) band.visible = level > 0.02;
+    };
 
     /* ---------------- 帧更新 ---------------- */
     let lastOil: OilKey | null = null;
@@ -494,7 +328,8 @@ const scene: SceneDefinition = defineScene({
       // 粘度が高い（低温）ほど流れが遅い
       const flowFactor = 1 - viscosity / 100;
       oilFlow.update(elapsed, 0.06 + flowFactor * 1.1);
-      beaker.setLevel(clamp01(0.15 + flowFactor * 0.6));
+      setLiquid(bottleLiquid, bottleBand, BOTTLE_MAX, 0.7);
+      setLiquid(beakerLiquid, null, BEAKER_MAX, clamp01(0.15 + flowFactor * 0.6));
 
       if (lastOil !== oilKey) {
         lastOil = oilKey;
@@ -513,6 +348,7 @@ const scene: SceneDefinition = defineScene({
         viscGauge.dispose();
         board.dispose();
         disposeMaterials(mats);
+        for (const mat of [oilLiquidMat, wasteOilMat, greaseMat]) mat.dispose();
         disposeObject(root);
       },
     };

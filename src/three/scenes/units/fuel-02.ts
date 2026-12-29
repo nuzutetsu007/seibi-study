@@ -10,39 +10,23 @@
 import * as THREE from 'three';
 import {
   PALETTE,
-  createBackWall,
-  createBoxMesh,
-  createCylinderMesh,
   createFlow,
   createGauge,
   createGlowMaterial,
+  createLamp,
   createMaterials,
-  createPipe,
-  createPlatform,
   createPlate,
   defineScene,
   disposeMaterials,
   disposeObject,
   forEachMaterial,
+  loadScultaModel,
   setPartId,
   type SceneDefinition,
   type SceneInstance,
   type SceneParams,
 } from '../../kit';
-import { createFuelTank, createInlineFilter } from './fuel-a/parts';
-import {
-  createAirCleaner,
-  createAirFlowMeter,
-  createCatalyst,
-  createEcuBox,
-  createFuelRail,
-  createInjector,
-  createRegulator,
-  createSensorNode,
-  createSprayCone,
-  createThrottleBody,
-  createValve,
-} from './fuel-a/efi-parts';
+import { createSprayCone } from './fuel-a/efi-parts';
 
 /* ---------------- 燃料供給（タンク → フィルタ → レール） ---------------- */
 
@@ -326,117 +310,61 @@ const scene: SceneDefinition = defineScene({
     },
   ],
 
-  build(ctx): SceneInstance {
-    void ctx;
+  async build(ctx): Promise<SceneInstance> {
     const mats = createMaterials();
-    const root = new THREE.Group();
-    root.name = 'fuel-02-root';
 
-    root.add(createPlatform({ width: 6.2, depth: 3.6 }));
-    root.add(createBackWall({ width: 6.4, height: 2.9, position: [0, 1.45, -1.82] }));
+    /* ---------------- Sculta モデル：吸気系 / レール / インジェクタ / 排気 / ECU ---------------- */
+    const model = await loadScultaModel('fuel-02', {
+      mats,
+      rootName: 'fuel-02-root',
+      bindings: {
+        afm_flap: { partId: 'efi-airflow', pivot: [-1.87, 1.05, 0] },
+        tb_plate: { partId: 'efi-throttle', pivot: [-0.7, 1.05, 0] },
+        valve_a: { pivot: [0.05, 0.95, 0], noPartId: true },
+        valve_b: { pivot: [0.55, 0.95, 0], noPartId: true },
+        crank_wheel: { pivot: [0.3, 0.12, 0.44], noPartId: true },
+        sup_tank_liquid: { pivot: [-2.4, 0.045, 1.15], noPartId: true },
+      },
+      hotspots: ctx.hotspots,
+    });
+    const root = model.root;
+    const flap = model.find('afm_flap');
+    const throttlePlate = model.find('tb_plate');
+    const valveA = model.find('valve_a');
+    const valveB = model.find('valve_b');
+    const crankWheel = model.find('crank_wheel');
 
-    /* ---------------- 吸気系：エア・クリーナ → エアフロ・メータ → スロットル ---------------- */
-    const cleaner = createAirCleaner({ body: mats.plastic, lid: mats.steelDark });
-    cleaner.position.set(-2.4, 1.05, 0);
-    root.add(cleaner);
-    root.add(createBoxMesh([0.3, 0.79, 0.3], mats.steelDark, { position: [-2.4, 0.395, 0], name: 'cleaner-stand' }));
+    /* タンク液面（固定 70%） */
+    const tankLiquid = model.find('sup_tank_liquid');
+    tankLiquid.scale.set(1, 0.45 * 0.9 * 0.7, 1);
 
-    const meter = createAirFlowMeter({ shell: mats.glass, metal: mats.steel, flap: mats.aluminum });
-    meter.group.position.set(-1.87, 1.05, 0);
-    setPartId(meter.group, 'efi-airflow');
-    root.add(meter.group);
+    /* ---------------- センサ LED（動的発光 → three.js） ---------------- */
+    const ledColor = 0x58c4dc;
+    const afmLed = createLamp({ color: ledColor, radius: 0.035, intensity: 1.2, on: false });
+    afmLed.group.position.set(-1.87, 1.39, 0);
+    root.add(afmLed.group);
+    const tpsLed = createLamp({ color: ledColor, radius: 0.035, intensity: 1.2, on: false });
+    tpsLed.group.position.set(-0.7, 1.485, 0.14);
+    root.add(tpsLed.group);
+    const tempLed = createLamp({ color: ledColor, radius: 0.035, intensity: 1.2, on: false });
+    tempLed.group.position.set(0.68, 1.465, 0.22);
+    root.add(tempLed.group);
+    const crankLed = createLamp({ color: ledColor, radius: 0.035, intensity: 1.2, on: false });
+    crankLed.group.position.set(0.56, 0.335, 0.44);
+    root.add(crankLed.group);
+    const o2Led = createLamp({ color: ledColor, radius: 0.035, intensity: 1.2, on: false });
+    o2Led.group.position.set(1.2, 0.765, 0);
+    root.add(o2Led.group);
 
-    root.add(
-      createCylinderMesh(0.14, 0.14, 0.8, mats.steelDark, {
-        position: [-1.29, 1.05, 0],
-        rotation: [0, 0, Math.PI / 2],
-        radialSegments: 16,
-        name: 'intake-duct',
-      }),
-    );
+    const ecuColors = [0x58c4dc, 0xf5a524, 0x4ade80];
+    const ecuLeds = ecuColors.map((color, i) => {
+      const led = createLamp({ color, radius: 0.04, intensity: 1.2, on: false });
+      led.group.position.set(1.2764 + i * 0.13, 1.6344, -1.56);
+      root.add(led.group);
+      return led;
+    });
 
-    const tb = createThrottleBody({ barrel: mats.cutaway, metal: mats.steel, plate: mats.chrome });
-    const throttleWrap = new THREE.Group();
-    throttleWrap.name = 'throttle-wrap';
-    throttleWrap.position.set(-0.7, 1.05, 0);
-    throttleWrap.add(tb.group);
-    const tps = createSensorNode({ body: mats.steel, color: 0x58c4dc, radius: 0.06, height: 0.12 });
-    tps.group.position.set(0, 0.24, 0.14);
-    throttleWrap.add(tps.group);
-    setPartId(throttleWrap, 'efi-throttle');
-    root.add(throttleWrap);
-
-    root.add(
-      createCylinderMesh(0.15, 0.15, 0.32, mats.aluminum, {
-        position: [-0.355, 1.05, 0],
-        rotation: [0, 0, Math.PI / 2],
-        radialSegments: 16,
-        name: 'intake-manifold',
-      }),
-    );
-
-    /* ---------------- シリンダ・ヘッド（ガラス剖面）+ クランクケース ---------------- */
-    root.add(createBoxMesh([1.0, 1.1, 0.72], mats.glass, { position: [0.3, 0.72, 0], name: 'cylinder-head' }));
-    root.add(createBoxMesh([1.04, 0.17, 0.76], mats.steelDark, { position: [0.3, 0.085, 0], name: 'crankcase' }));
-
-    // 吸気バルブ（クランク角に合わせて開閉）
-    const valveA = createValve({ metal: mats.chrome });
-    valveA.position.set(0.05, 0.95, 0);
-    root.add(valveA);
-    const valveB = createValve({ metal: mats.chrome });
-    valveB.position.set(0.55, 0.95, 0);
-    root.add(valveB);
-
-    // クランク角センサ用の回転ホイール
-    const crankWheel = new THREE.Group();
-    crankWheel.name = 'crank-wheel';
-    crankWheel.position.set(0.3, 0.12, 0.44);
-    crankWheel.add(
-      createCylinderMesh(0.15, 0.15, 0.05, mats.steel, {
-        rotation: [Math.PI / 2, 0, 0],
-        radialSegments: 18,
-        name: 'disc',
-      }),
-    );
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2;
-      crankWheel.add(
-        createBoxMesh([0.05, 0.05, 0.05], mats.steelDark, {
-          position: [Math.cos(a) * 0.16, Math.sin(a) * 0.16, 0],
-          name: 'tooth',
-        }),
-      );
-    }
-    root.add(crankWheel);
-
-    const crankSensor = createSensorNode({ body: mats.steelDark, color: 0x58c4dc, radius: 0.05, height: 0.12 });
-    crankSensor.group.position.set(0.56, 0.14, 0.44);
-    root.add(crankSensor.group);
-
-    const tempSensor = createSensorNode({ body: mats.steelDark, color: 0x58c4dc, radius: 0.05, height: 0.12 });
-    tempSensor.group.position.set(0.68, 1.27, 0.22);
-    root.add(tempSensor.group);
-
-    /* ---------------- フューエル・レール + インジェクタ ---------------- */
-    const rail = createFuelRail({ metal: mats.steel, length: 0.9, radius: 0.065 });
-    rail.position.set(0.3, 1.66, 0);
-    setPartId(rail, 'efi-rail');
-    root.add(rail);
-
-    const regulator = createRegulator({ body: mats.chrome, cap: mats.steelDark });
-    regulator.position.set(0.86, 1.56, 0);
-    setPartId(regulator, 'efi-regulator');
-    root.add(regulator);
-
-    const injectorA = createInjector({ body: mats.steel, metal: mats.chrome, accent: mats.plastic });
-    injectorA.group.position.set(0.05, 1.6, 0);
-    setPartId(injectorA.group, 'efi-injector');
-    root.add(injectorA.group);
-    const injectorB = createInjector({ body: mats.steel, metal: mats.chrome, accent: mats.plastic });
-    injectorB.group.position.set(0.55, 1.6, 0);
-    setPartId(injectorB.group, 'efi-injector');
-    root.add(injectorB.group);
-
+    /* ---------------- 噴射ミスト（スケール / 不透明度を毎フレーム更新 → three.js） ---------------- */
     const sprayMat = createGlowMaterial(PALETTE.fuel, 1.1, { opacity: 0.25, transparent: true });
     const sprayA = createSprayCone({ material: sprayMat, length: 0.32, radius: 0.12 });
     sprayA.position.set(0.05, 1.11, 0);
@@ -446,76 +374,6 @@ const scene: SceneDefinition = defineScene({
     sprayB.position.set(0.55, 1.11, 0);
     setPartId(sprayB, 'efi-injector');
     root.add(sprayB);
-
-    /* ---------------- 排気：エキゾースト・パイプ → O2 センサ → 三元触媒 ---------------- */
-    root.add(
-      createCylinderMesh(0.1, 0.1, 0.52, mats.steelDark, {
-        position: [1.05, 0.45, 0],
-        rotation: [0, 0, Math.PI / 2],
-        radialSegments: 14,
-        name: 'exhaust-pipe',
-      }),
-    );
-    root.add(createBoxMesh([0.1, 0.35, 0.1], mats.steelDark, { position: [1.05, 0.175, 0], name: 'pipe-stand' }));
-
-    const o2 = createSensorNode({ body: mats.steelDark, color: 0x58c4dc, radius: 0.055, height: 0.14 });
-    o2.group.position.set(1.2, 0.55, 0);
-    setPartId(o2.group, 'efi-o2');
-    root.add(o2.group);
-
-    const catalyst = createCatalyst({ body: mats.castIron, metal: mats.steelDark, radius: 0.17, length: 0.55 });
-    catalyst.position.set(1.66, 0.45, 0);
-    setPartId(catalyst, 'efi-catalyst');
-    root.add(catalyst);
-    root.add(createBoxMesh([0.14, 0.28, 0.14], mats.steelDark, { position: [1.66, 0.14, 0], name: 'cat-stand' }));
-    root.add(
-      createCylinderMesh(0.08, 0.08, 0.5, mats.steelDark, {
-        position: [2.28, 0.45, 0],
-        rotation: [0, 0, Math.PI / 2],
-        radialSegments: 12,
-        name: 'tail-pipe',
-      }),
-    );
-
-    /* ---------------- 燃料タンク → フィルタ → レール ---------------- */
-    const tank = createFuelTank({
-      width: 0.7,
-      height: 0.45,
-      depth: 0.45,
-      shell: mats.glass,
-      frame: mats.steelDark,
-      liquid: mats.fuel,
-      level: 0.7,
-    });
-    tank.group.position.set(-2.4, 0.02, 1.15);
-    root.add(tank.group);
-
-    const filter = createInlineFilter({
-      shell: mats.glass,
-      metal: mats.steel,
-      element: mats.aluminum,
-      radius: 0.11,
-      length: 0.36,
-    });
-    filter.group.position.set(-1.5, 0.35, 1.15);
-    root.add(filter.group);
-    root.add(createBoxMesh([0.1, 0.24, 0.1], mats.steelDark, { position: [-1.5, 0.12, 1.15], name: 'filter-stand' }));
-
-    const fuelPipe = createPipe({
-      points: FUEL_PATH,
-      radius: 0.032,
-      material: mats.steelDark,
-      tubularSegments: 48,
-      radialSegments: 6,
-      name: 'fuel-line',
-    });
-    root.add(fuelPipe.group);
-
-    /* ---------------- ECU ---------------- */
-    const ecu = createEcuBox({ body: mats.darkMetal, trim: mats.aluminum, colors: [0x58c4dc, 0xf5a524, 0x4ade80] });
-    ecu.group.position.set(1.5, 1.5, -1.66);
-    setPartId(ecu.group, 'efi-ecu');
-    root.add(ecu.group);
 
     /* ---------------- 信号・制御・燃料・噴射の粒子 ---------------- */
     const signalFlow = createFlow({
@@ -608,8 +466,8 @@ const scene: SceneDefinition = defineScene({
       const correcting = feedback && deviation !== 0;
 
       // スロットル・バルブとエアフロのフラップ
-      tb.plate.rotation.y = throttle * Math.PI * 0.42;
-      meter.flap.rotation.y = 0.2 + air * 0.85;
+      throttlePlate.rotation.y = throttle * Math.PI * 0.42;
+      flap.rotation.y = 0.2 + air * 0.85;
 
       // クランク角（回転数に相当）と吸気バルブの開閉
       crankPhase += dt * (4 + throttle * 14);
@@ -640,16 +498,16 @@ const scene: SceneDefinition = defineScene({
       if (feedback) feedbackFlow.update(elapsed, 1);
 
       // センサ LED（周期的に点滅）
-      meter.setOn(Math.sin(elapsed * 6) > 0);
-      tps.setOn(Math.sin(elapsed * 6 + 1.2) > 0);
-      tempSensor.setOn(Math.sin(elapsed * 6 + 2.4) > 0);
-      crankSensor.setOn(Math.sin(crankPhase * 3) > 0);
-      o2.setOn(feedback && Math.sin(elapsed * 8) > -0.3);
+      afmLed.setOn(Math.sin(elapsed * 6) > 0);
+      tpsLed.setOn(Math.sin(elapsed * 6 + 1.2) > 0);
+      tempLed.setOn(Math.sin(elapsed * 6 + 2.4) > 0);
+      crankLed.setOn(Math.sin(crankPhase * 3) > 0);
+      o2Led.setOn(feedback && Math.sin(elapsed * 8) > -0.3);
 
       // ECU の LED：電源 / 噴射パルス / フィードバック補正
-      ecu.setLed(0, true);
-      ecu.setLed(1, Math.sin(elapsed * (4 + injection * 10)) > 0);
-      ecu.setLed(2, correcting && Math.sin(elapsed * 5) > -0.2);
+      ecuLeds[0].setOn(true);
+      ecuLeds[1].setOn(Math.sin(elapsed * (4 + injection * 10)) > 0);
+      ecuLeds[2].setOn(correcting && Math.sin(elapsed * 5) > -0.2);
 
       gauge.update(CLAMP(injection / 1.25, 0, 1) * 100);
 
@@ -675,6 +533,7 @@ const scene: SceneDefinition = defineScene({
         sprayFlow.dispose();
         gauge.dispose();
         plate.dispose();
+        sprayMat.dispose();
         disposeMaterials(mats);
         disposeObject(root);
       },

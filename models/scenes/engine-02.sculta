@@ -1,0 +1,255 @@
+# engine-02 エンジン本体の構造 — 直列 4 気筒カットアウェイ / 分解モデル（Sculta-Pipe）
+# 座標規約：sculta x = three.x, sculta y = -three.z, sculta z = three.y（単位：メートル）
+
+# ---------------- 材質マクロ ----------------
+def steel(p) = p | mat("steel", color=(0.604, 0.651, 0.698), metallic=0.85, roughness=0.35)
+def steel_dark(p) = p | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+def dark_metal(p) = p | mat("darkMetal", color=(0.169, 0.204, 0.251), metallic=0.6, roughness=0.55)
+def cast_iron(p) = p | mat("castIron", color=(0.29, 0.318, 0.357), metallic=0.5, roughness=0.75)
+def aluminum(p) = p | mat("aluminum", color=(0.761, 0.792, 0.827), metallic=0.9, roughness=0.28)
+def chrome(p) = p | mat("chrome", color=(0.875, 0.902, 0.933), metallic=0.95, roughness=0.15)
+def copper(p) = p | mat("copper", color=(0.753, 0.478, 0.227), metallic=0.9, roughness=0.35)
+def oil_mat(p) = p | mat("oil", color=(0.961, 0.647, 0.141), metallic=0.1, roughness=0.25, emissive=(0.961, 0.647, 0.141), emissive_strength=0.45, alpha=0.62)
+def glass_mat(p) = p | mat("glass", color=(0.561, 0.831, 0.910), metallic=0.1, roughness=0.08, alpha=0.18)
+# 半透明 / 不透明を three.js 側で切り替えるパーツ（専用材質名）
+def block_cut(p) = p | mat("block_shell", color=(0.29, 0.318, 0.357), metallic=0.5, roughness=0.78, alpha=0.18)
+def head_cut(p) = p | mat("head_shell", color=(0.761, 0.792, 0.827), metallic=0.85, roughness=0.3, alpha=0.2)
+def gas_mat(p) = p | mat("gas_volume", color=(0.310, 0.702, 0.910), metallic=0.0, roughness=0.5, alpha=0.3)
+
+# クランクウェブ（扇形おもり）とアーム（ピン側）の板
+def webplate(s) = extrude2d([
+    (0, 0), (s * -0.1775, 0.3807), (s * -0.2769, 0.3158), (s * -0.3542, 0.2258),
+    (s * -0.4032, 0.1175), (s * -0.42, 0), (s * -0.4032, -0.1175),
+    (s * -0.3542, -0.2258), (s * -0.2769, -0.3158), (s * -0.1775, -0.3807)
+  ], -0.06, 0.06) | rot(90, 0, 0) | rot(0, 0, 90)
+def armplate(s) = extrude2d([(-0.08, 0), (0.08, 0), (0.06, 0.32 * s), (-0.06, 0.32 * s)], -0.06, 0.06)
+  | rot(90, 0, 0) | rot(0, 0, 90)
+
+# ---------------- シリンダ・ブロック ----------------
+block_shell = block_cut(box(4.16, 1.84, 1.82, at=(0, 0, 1.33)))
+block_ribs_back = cast_iron(box(0.09, 0.07, 1.48, at=[(-1.0, 0.95, 1.33), (0, 0.95, 1.33), (1.0, 0.95, 1.33)]))
+block_ribs_side = cast_iron(box(0.07, 0.1, 1.25, at=[
+    (2.11, -0.55, 1.33), (2.11, 0.55, 1.33), (-2.11, -0.55, 1.33), (-2.11, 0.55, 1.33)
+  ]))
+group("cylinder_block", ["block_shell", "block_ribs_back", "block_ribs_side"])
+
+# ---------------- シリンダ（ボア）4 本：透明スリーブ ----------------
+cylinder = glass_mat(pipe(0.34, 0.328, 1.52, segs=24, at=[
+    (-1.5, 0, 1.48), (-0.5, 0, 1.48), (0.5, 0, 1.48), (1.5, 0, 1.48)
+  ]))
+
+# ---------------- シリンダ・ヘッド ----------------
+head_shell = head_cut(box(4.2, 1.9, 0.53, at=(0, 0, 2.565)))
+head_bolts = chrome(cyl(0.05, 0.09, segs=10, at=[
+    (-1.9, -0.78, 2.875), (-1.9, 0.78, 2.875), (-0.95, -0.78, 2.875), (-0.95, 0.78, 2.875),
+    (0, -0.78, 2.875), (0, 0.78, 2.875), (0.95, -0.78, 2.875), (0.95, 0.78, 2.875),
+    (1.9, -0.78, 2.875), (1.9, 0.78, 2.875)
+  ]))
+head_plugs = aluminum(cyl(0.05, 0.18, segs=12, at=[
+    (-1.5, 0, 2.685), (-0.5, 0, 2.685), (0.5, 0, 2.685), (1.5, 0, 2.685)
+  ]))
+head_plug_tips = chrome(cyl(0.035, 0.12, segs=10, at=[
+    (-1.5, 0, 2.53), (-0.5, 0, 2.53), (0.5, 0, 2.53), (1.5, 0, 2.53)
+  ]))
+group("cylinder_head", ["head_shell", "head_bolts", "head_plugs", "head_plug_tips"])
+
+# ---------------- ヘッド・ガスケット ----------------
+gasket = copper(box(4.18, 1.88, 0.055, at=(0, 0, 2.27)))
+
+# ---------------- バルブ + スプリング（8 本） ----------------
+# 吸気弁：three z = -0.27 → sculta y = +0.27 ／ 排気弁：sculta y = -0.27
+valve_heads = steel_dark(cone(0.13, 0.10, 0.07, segs=16, at=[
+    (-1.62, 0.27, 2.285), (-1.38, -0.27, 2.285), (-0.62, 0.27, 2.285), (-0.38, -0.27, 2.285),
+    (0.38, 0.27, 2.285), (0.62, -0.27, 2.285), (1.38, 0.27, 2.285), (1.62, -0.27, 2.285)
+  ]))
+valve_stems = steel(cyl(0.032, 0.6, segs=10, at=[
+    (-1.62, 0.27, 2.62), (-1.38, -0.27, 2.62), (-0.62, 0.27, 2.62), (-0.38, -0.27, 2.62),
+    (0.38, 0.27, 2.62), (0.62, -0.27, 2.62), (1.38, 0.27, 2.62), (1.62, -0.27, 2.62)
+  ]))
+valve_retainers = chrome(cyl(0.075, 0.035, segs=12, at=[
+    (-1.62, 0.27, 2.86), (-1.38, -0.27, 2.86), (-0.62, 0.27, 2.86), (-0.38, -0.27, 2.86),
+    (0.38, 0.27, 2.86), (0.62, -0.27, 2.86), (1.38, 0.27, 2.86), (1.62, -0.27, 2.86)
+  ]))
+# スプリング：半径 0.07、高さ 0.24、5 巻、線径 0.014
+valve_springs = steel_dark(tube(
+    [(0.07 * cos(2 * pi * 5 * i / 40), 0.07 * sin(2 * pi * 5 * i / 40), -0.12 + 0.24 * i / 40)
+      for i in range(41)],
+    r=0.014, segs=6, at=[
+      (-1.62, 0.27, 2.72), (-1.38, -0.27, 2.72), (-0.62, 0.27, 2.72), (-0.38, -0.27, 2.72),
+      (0.38, 0.27, 2.72), (0.62, -0.27, 2.72), (1.38, 0.27, 2.72), (1.62, -0.27, 2.72)
+    ]))
+group("valvetrain", ["valve_heads", "valve_stems", "valve_retainers", "valve_springs"])
+
+# ---------------- カムシャフト（2 本） ----------------
+intake_cam_shaft = steel(cyl(0.06, 4.24, segs=14, axis=x, at=(-0.06, 0.27, 3.01)))
+intake_lobe_base = steel_dark(cyl(0.09, 0.1, segs=20, axis=x, at=[
+    (-1.62, 0.27, 3.01), (-0.62, 0.27, 3.01), (0.38, 0.27, 3.01), (1.38, 0.27, 3.01)
+  ]))
+intake_lobe_nose = steel_dark(cyl(0.06, 0.1, segs=16, axis=x, at=[
+    (-1.62, 0.27, 3.16), (-0.62, 0.27, 3.16), (0.38, 0.27, 3.16), (1.38, 0.27, 3.16)
+  ]))
+intake_cam_journals = dark_metal(cyl(0.095, 0.12, segs=14, axis=x, at=[
+    (-1.93, 0.27, 3.01), (0, 0.27, 3.01), (1.93, 0.27, 3.01)
+  ]))
+group("camshaft/intake_camshaft", ["intake_cam_shaft", "intake_lobe_base", "intake_lobe_nose", "intake_cam_journals"])
+
+exhaust_cam_shaft = steel(cyl(0.06, 4.24, segs=14, axis=x, at=(-0.06, -0.27, 3.01)))
+exhaust_lobe_base = steel_dark(cyl(0.09, 0.1, segs=20, axis=x, at=[
+    (-1.38, -0.27, 3.01), (-0.38, -0.27, 3.01), (0.62, -0.27, 3.01), (1.62, -0.27, 3.01)
+  ]))
+exhaust_lobe_nose = steel_dark(cyl(0.06, 0.1, segs=16, axis=x, at=[
+    (-1.38, -0.27, 3.16), (-0.38, -0.27, 3.16), (0.62, -0.27, 3.16), (1.62, -0.27, 3.16)
+  ]))
+exhaust_cam_journals = dark_metal(cyl(0.095, 0.12, segs=14, axis=x, at=[
+    (-1.93, -0.27, 3.01), (0, -0.27, 3.01), (1.93, -0.27, 3.01)
+  ]))
+group("camshaft/exhaust_camshaft", ["exhaust_cam_shaft", "exhaust_lobe_base", "exhaust_lobe_nose", "exhaust_cam_journals"])
+
+cam_connector = steel_dark(cyl(0.05, 0.66, segs=12, axis=y, at=(-2.12, 0, 3.01)))
+group("camshaft", ["cam_connector"])
+
+# ---------------- クランクシャフト ----------------
+crank_shaft = steel(cyl(0.1, 4.0, segs=16, axis=x, at=(0, 0, 0.62)))
+crank_journals = dark_metal(cyl(0.16, 0.16, segs=18, axis=x, at=[
+    (-1.93, 0, 0.62), (-1.0, 0, 0.62), (0, 0, 0.62), (1.0, 0, 0.62), (1.93, 0, 0.62)
+  ]))
+crank_ext_l = steel(cyl(0.07, 0.3, segs=12, axis=x, at=(-2.14, 0, 0.62)))
+crank_ext_r = steel(cyl(0.07, 0.24, segs=12, axis=x, at=(2.1, 0, 0.62)))
+# スロー 0・3：ピン上（z=0.90） ／ スロー 1・2：ピン下（z=0.34）
+crank_pin_0 = chrome(cyl(0.125, 0.42, segs=16, axis=x, at=(-1.5, 0, 0.90)))
+crank_pin_1 = chrome(cyl(0.125, 0.42, segs=16, axis=x, at=(-0.5, 0, 0.34)))
+crank_pin_2 = chrome(cyl(0.125, 0.42, segs=16, axis=x, at=(0.5, 0, 0.34)))
+crank_pin_3 = chrome(cyl(0.125, 0.42, segs=16, axis=x, at=(1.5, 0, 0.90)))
+crank_arm_0 = steel(armplate(1) | array(2, step=(0.48, 0, 0)) | move(-1.74, 0, 0.62))
+crank_arm_1 = steel(armplate(-1) | array(2, step=(0.48, 0, 0)) | move(-0.74, 0, 0.62))
+crank_arm_2 = steel(armplate(-1) | array(2, step=(0.48, 0, 0)) | move(0.26, 0, 0.62))
+crank_arm_3 = steel(armplate(1) | array(2, step=(0.48, 0, 0)) | move(1.26, 0, 0.62))
+crank_web_0 = steel_dark(webplate(1) | array(2, step=(0.48, 0, 0)) | move(-1.74, 0, 0.62))
+crank_web_1 = steel_dark(webplate(-1) | array(2, step=(0.48, 0, 0)) | move(-0.74, 0, 0.62))
+crank_web_2 = steel_dark(webplate(-1) | array(2, step=(0.48, 0, 0)) | move(0.26, 0, 0.62))
+crank_web_3 = steel_dark(webplate(1) | array(2, step=(0.48, 0, 0)) | move(1.26, 0, 0.62))
+group("crankshaft", [
+    "crank_shaft", "crank_journals", "crank_ext_l", "crank_ext_r",
+    "crank_pin_0", "crank_pin_1", "crank_pin_2", "crank_pin_3",
+    "crank_arm_0", "crank_arm_1", "crank_arm_2", "crank_arm_3",
+    "crank_web_0", "crank_web_1", "crank_web_2", "crank_web_3"
+  ])
+
+# ---------------- メイン・ベアリング ----------------
+def bearing_cap(p) = p | rot(0, 90, 0) | cut(box(1, 1, 0.5, at=(0, 0, 0.25)))
+bearing_cap_0 = steel_dark(bearing_cap(torus(0.18, 0.05, segs=14)) | move(-1.93, 0, 0.62))
+bearing_cap_1 = steel_dark(bearing_cap(torus(0.18, 0.05, segs=14)) | move(-1.0, 0, 0.62))
+bearing_cap_2 = steel_dark(bearing_cap(torus(0.18, 0.05, segs=14)) | move(0, 0, 0.62))
+bearing_cap_3 = steel_dark(bearing_cap(torus(0.18, 0.05, segs=14)) | move(1.0, 0, 0.62))
+bearing_cap_4 = steel_dark(bearing_cap(torus(0.18, 0.05, segs=14)) | move(1.93, 0, 0.62))
+bearing_blocks = dark_metal(box(0.18, 0.5, 0.2, at=[
+    (-1.93, 0, 0.27), (-1.0, 0, 0.27), (0, 0, 0.27), (1.0, 0, 0.27), (1.93, 0, 0.27)
+  ]))
+
+# ---------------- ピストン + リング + ピン ----------------
+# ピン中心：1・4 番（throw 0）＝ z 1.88 ／ 2・3 番（throw π）＝ z 1.32
+piston_body_0 = steel(cyl(0.31, 0.44, segs=22, at=(-1.5, 0, 2.0)))
+piston_crown_0 = aluminum(cyl(0.298, 0.06, segs=22, at=(-1.5, 0, 2.195)))
+group("piston_0", ["piston_body_0", "piston_crown_0"])
+piston_pin_0 = chrome(cyl(0.075, 0.58, segs=12, axis=x, at=(-1.5, 0, 1.88)))
+piston_ring_0 = steel_dark(pipe(0.334, 0.294, 0.04, segs=20, at=[
+    (-1.5, 0, 2.055), (-1.5, 0, 2.12), (-1.5, 0, 2.185)
+  ]))
+
+piston_body_1 = steel(cyl(0.31, 0.44, segs=22, at=(-0.5, 0, 1.44)))
+piston_crown_1 = aluminum(cyl(0.298, 0.06, segs=22, at=(-0.5, 0, 1.635)))
+group("piston_1", ["piston_body_1", "piston_crown_1"])
+piston_pin_1 = chrome(cyl(0.075, 0.58, segs=12, axis=x, at=(-0.5, 0, 1.32)))
+piston_ring_1 = steel_dark(pipe(0.334, 0.294, 0.04, segs=20, at=[
+    (-0.5, 0, 1.495), (-0.5, 0, 1.56), (-0.5, 0, 1.625)
+  ]))
+
+piston_body_2 = steel(cyl(0.31, 0.44, segs=22, at=(0.5, 0, 1.44)))
+piston_crown_2 = aluminum(cyl(0.298, 0.06, segs=22, at=(0.5, 0, 1.635)))
+group("piston_2", ["piston_body_2", "piston_crown_2"])
+piston_pin_2 = chrome(cyl(0.075, 0.58, segs=12, axis=x, at=(0.5, 0, 1.32)))
+piston_ring_2 = steel_dark(pipe(0.334, 0.294, 0.04, segs=20, at=[
+    (0.5, 0, 1.495), (0.5, 0, 1.56), (0.5, 0, 1.625)
+  ]))
+
+piston_body_3 = steel(cyl(0.31, 0.44, segs=22, at=(1.5, 0, 2.0)))
+piston_crown_3 = aluminum(cyl(0.298, 0.06, segs=22, at=(1.5, 0, 2.195)))
+group("piston_3", ["piston_body_3", "piston_crown_3"])
+piston_pin_3 = chrome(cyl(0.075, 0.58, segs=12, axis=x, at=(1.5, 0, 1.88)))
+piston_ring_3 = steel_dark(pipe(0.334, 0.294, 0.04, segs=20, at=[
+    (1.5, 0, 2.055), (1.5, 0, 2.12), (1.5, 0, 2.185)
+  ]))
+
+# ---------------- コンロッド ----------------
+rod_big_0 = steel_dark(pipe(0.19, 0.08, 0.11, segs=20, axis=x, at=(-1.5, 0, 0.90)))
+rod_small_0 = steel_dark(pipe(0.14, 0.05, 0.11, segs=18, axis=x, at=(-1.5, 0, 1.88)))
+rod_beam_0 = steel(box(0.11, 0.13, 0.6, at=(-1.5, 0, 1.39)))
+rod_web_0 = steel_dark(box(0.055, 0.16, 0.42, at=(-1.5, 0, 1.39)))
+rod_bolts_0 = chrome(cyl(0.022, 0.26, segs=8, axis=z, at=[(-1.6, 0, 0.90), (-1.4, 0, 0.90)]))
+group("rod_0", ["rod_big_0", "rod_small_0", "rod_beam_0", "rod_web_0", "rod_bolts_0"])
+
+rod_big_1 = steel_dark(pipe(0.19, 0.08, 0.11, segs=20, axis=x, at=(-0.5, 0, 0.34)))
+rod_small_1 = steel_dark(pipe(0.14, 0.05, 0.11, segs=18, axis=x, at=(-0.5, 0, 1.32)))
+rod_beam_1 = steel(box(0.11, 0.13, 0.6, at=(-0.5, 0, 0.83)))
+rod_web_1 = steel_dark(box(0.055, 0.16, 0.42, at=(-0.5, 0, 0.83)))
+rod_bolts_1 = chrome(cyl(0.022, 0.26, segs=8, axis=z, at=[(-0.6, 0, 0.34), (-0.4, 0, 0.34)]))
+group("rod_1", ["rod_big_1", "rod_small_1", "rod_beam_1", "rod_web_1", "rod_bolts_1"])
+
+rod_big_2 = steel_dark(pipe(0.19, 0.08, 0.11, segs=20, axis=x, at=(0.5, 0, 0.34)))
+rod_small_2 = steel_dark(pipe(0.14, 0.05, 0.11, segs=18, axis=x, at=(0.5, 0, 1.32)))
+rod_beam_2 = steel(box(0.11, 0.13, 0.6, at=(0.5, 0, 0.83)))
+rod_web_2 = steel_dark(box(0.055, 0.16, 0.42, at=(0.5, 0, 0.83)))
+rod_bolts_2 = chrome(cyl(0.022, 0.26, segs=8, axis=z, at=[(0.6, 0, 0.34), (0.4, 0, 0.34)]))
+group("rod_2", ["rod_big_2", "rod_small_2", "rod_beam_2", "rod_web_2", "rod_bolts_2"])
+
+rod_big_3 = steel_dark(pipe(0.19, 0.08, 0.11, segs=20, axis=x, at=(1.5, 0, 0.90)))
+rod_small_3 = steel_dark(pipe(0.14, 0.05, 0.11, segs=18, axis=x, at=(1.5, 0, 1.88)))
+rod_beam_3 = steel(box(0.11, 0.13, 0.6, at=(1.5, 0, 1.39)))
+rod_web_3 = steel_dark(box(0.055, 0.16, 0.42, at=(1.5, 0, 1.39)))
+rod_bolts_3 = chrome(cyl(0.022, 0.26, segs=8, axis=z, at=[(1.6, 0, 0.90), (1.4, 0, 0.90)]))
+group("rod_3", ["rod_big_3", "rod_small_3", "rod_beam_3", "rod_web_3", "rod_bolts_3"])
+
+# ---------------- フライホイール ----------------
+flywheel_disc = steel_dark(cyl(0.6, 0.13, segs=32, axis=x, at=(2.18, 0, 0.62)))
+flywheel_ring = steel(gear(44, module=0.029, h=0.12, bore=0.16) | rot(0, 90, 0) | move(2.18, 0, 0.62))
+flywheel_hub = steel(cyl(0.2, 0.2, segs=18, axis=x, at=(2.18, 0, 0.62)))
+flywheel_bolts = chrome(cyl(0.035, 0.16, segs=8, axis=x, at=[
+    (2.23, -0.36 * cos(2 * pi * i / 6), 0.62 + 0.36 * sin(2 * pi * i / 6)) for i in range(6)
+  ]))
+group("flywheel", ["flywheel_disc", "flywheel_ring", "flywheel_hub", "flywheel_bolts"])
+
+# ---------------- タイミングチェーン ----------------
+chain_link = dark_metal(tube([
+    (-2.12, -0.3381, 2.9194), (-2.12, -0.35, 3.01), (-2.12, -0.3381, 3.1006),
+    (-2.12, -0.3031, 3.185), (-2.12, -0.2475, 3.2575), (-2.12, -0.175, 3.3131),
+    (-2.12, -0.0906, 3.3481), (-2.12, 0.0, 3.36), (-2.12, 0.0906, 3.3481),
+    (-2.12, 0.175, 3.3131), (-2.12, 0.2475, 3.2575), (-2.12, 0.3031, 3.185),
+    (-2.12, 0.3381, 3.1006), (-2.12, 0.35, 3.01), (-2.12, 0.3381, 2.9194),
+    (-2.12, 0.332, 2.4), (-2.12, 0.3, 1.6), (-2.12, 0.25, 0.93),
+    (-2.12, 0.1879, 0.5516), (-2.12, 0.1532, 0.4914), (-2.12, 0.1, 0.4468),
+    (-2.12, 0.0347, 0.423), (-2.12, -0.0347, 0.423), (-2.12, -0.1, 0.4468),
+    (-2.12, -0.1532, 0.4914), (-2.12, -0.1879, 0.5516), (-2.12, -0.25, 0.93),
+    (-2.12, -0.3, 1.6), (-2.12, -0.332, 2.4), (-2.12, -0.3381, 2.9194)
+  ], r=0.032, segs=6))
+timing_sprocket_crank = steel_dark(gear(14, module=0.026, h=0.08, bore=0.06) | rot(0, 90, 0) | move(-2.12, 0, 0.62))
+timing_sprocket_cam = steel(gear(24, module=0.028, h=0.08, bore=0.08) | rot(0, 90, 0) | move(-2.12, 0, 3.01))
+group("timing_chain", ["chain_link", "timing_sprocket_crank", "timing_sprocket_cam"])
+
+# ---------------- オイル・パン ----------------
+pan_bottom = steel_dark(box(4.02, 1.86, 0.08, at=(0, 0, 0.08)))
+pan_walls = steel_dark(box(4.02, 0.07, 0.3, at=[(0, 0.915, 0.27), (0, -0.915, 0.27)]))
+pan_ends = steel_dark(box(0.07, 1.83, 0.3, at=[(1.975, 0, 0.27), (-1.975, 0, 0.27)]))
+pan_oil = oil_mat(box(3.86, 1.7, 0.045, at=(0, 0, 0.26)))
+pan_plug = steel(cyl(0.07, 0.1, segs=10, at=(1.45, 0, 0.02)))
+group("oil_pan", ["pan_bottom", "pan_walls", "pan_ends", "pan_oil", "pan_plug"])
+
+# ---------------- 燃焼室ガス（高さ 1 のシリンダを three.js 側でスケール） ----------------
+gas_0 = gas_mat(cyl(0.32, 1, segs=20, at=(-1.5, 0, 2.0)))
+gas_1 = gas_mat(cyl(0.32, 1, segs=20, at=(-0.5, 0, 2.0)))
+gas_2 = gas_mat(cyl(0.32, 1, segs=20, at=(0.5, 0, 2.0)))
+gas_3 = gas_mat(cyl(0.32, 1, segs=20, at=(1.5, 0, 2.0)))
+
+group("bearings", [
+    "bearing_cap_0", "bearing_cap_1", "bearing_cap_2", "bearing_cap_3", "bearing_cap_4",
+    "bearing_blocks"
+  ])

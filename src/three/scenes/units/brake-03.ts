@@ -2,42 +2,53 @@
  * brake-03 ブレーキ液と点検・整備
  * 储液罐（上下限）/ 制动液（DOT 指定種類）/ 主缸 → 管路 → 卡钳（放气螺钉 + 排气管），
  * 参数驱动：液位、エア抜き（空气泡从管路经ブリーダ排出）、パッド摩耗、液漏れ。
+ *
+ * 静的形状は Sculta モデル（models/scenes/brake-03.sculta）から読み込む。
+ * three.js 側は液位スケール・パッド摩耗スケール・表示切替・空気泡の流れ（Points）・ゲージ・説明板のみ。
  */
-import * as THREE from 'three';
 import {
-  createBench,
-  createBoxMesh,
-  createCylinderMesh,
   createFlow,
   createGauge,
   createGlowMaterial,
   createMaterials,
-  createPipe,
   createPlate,
-  createPlatform,
   defineScene,
   disposeMaterials,
   disposeObject,
+  loadScultaModel,
   PALETTE,
-  setPartId,
   type SceneDefinition,
   type SceneInstance,
   type SceneParams,
 } from '../../kit';
-import {
-  createBleederScrew,
-  createBrakeDiscAssembly,
-  createMasterCylinder,
-  createReservoirTank,
-  frac,
-  flag,
-  withAnchor,
-  type ReservoirHandle,
-} from './brakes';
+import { flag, frac } from './brakes';
 
 /** 液量检查的上下限（% 刻度：30 = MIN、80 = MAX） */
 const MIN_LEVEL = 0.3;
 const MAX_LEVEL = 0.8;
+/** リザーバ液面の可動高さ（= height 0.3 × 0.9） */
+const LIQUID_MAX_HEIGHT = 0.27;
+/** リザーバ液の底面 Y */
+const LIQUID_BASE_Y = 1.185;
+/** 制动片の初期 Z 位置（setBrake(0.5) 後の値） */
+const PAD_Z = 0.058;
+
+/** 配管の中心線（three 座標） */
+const LINE_PATH: [number, number, number][] = [
+  [-1.1, 1.18, -0.55],
+  [-0.75, 1.3, -0.35],
+  [0.0, 1.26, 0.02],
+  [0.85, 1.1, 0.16],
+  [1.35, 1.16, 0.1],
+  [1.7, 1.28, 0.03],
+];
+/** ブリーダ → 接液ボトルの排油ホース（three 座標） */
+const HOSE_PATH: [number, number, number][] = [
+  [1.75, 1.36, 0.02],
+  [1.92, 1.05, 0.14],
+  [2.08, 0.6, 0.14],
+  [2.12, 0.34, 0.12],
+];
 
 const scene: SceneDefinition = defineScene({
   id: 'brake-03',
@@ -209,180 +220,42 @@ const scene: SceneDefinition = defineScene({
     },
   ],
 
-  build(): SceneInstance {
+
+  async build(ctx): Promise<SceneInstance> {
     const mats = createMaterials();
-    const root = new THREE.Group();
-    root.name = 'brake-03-root';
+    /** ブレーキ液（発光アンバー・半透明） */
+    const fluidMat = createGlowMaterial(PALETTE.oil, 0.5, { opacity: 0.85, transparent: true });
+    /** 摩擦発熱（このシーンでは静的：暗い状態のまま） */
+    const heatMat = createGlowMaterial(PALETTE.hot, 0.05, { opacity: 0.4, transparent: true });
 
-    root.add(createPlatform({ width: 6, depth: 3.4 }));
-
-    /* ---------------- 工作台 + 主缸 / 储液罐 ---------------- */
-    const bench = createBench({ width: 1.7, depth: 0.75, height: 0.8 });
-    bench.position.set(-1.3, 0, -0.55);
-    root.add(bench);
-
-    const cradle = createBoxMesh([0.5, 0.12, 0.26], mats.darkMetal, {
-      position: [-1.3, 0.86, -0.55],
-      name: 'cradle',
+    /* ---------------- Sculta モデル：作業台 / 主缸 / リザーバ / ホイール端 / 配管 ---------------- */
+    const model = await loadScultaModel('brake-03', {
+      mats,
+      rootName: 'brake-03-root',
+      materials: { brakeFluid: fluidMat, heatGlow: heatMat },
+      bindings: {
+        master_cylinder: { partId: 'master-cylinder', pivot: [-1.3, 1.0, -0.55] },
+        reservoir_tank: { partId: 'reservoir-tank', pivot: [-1.3, 1.16, -0.55] },
+        reservoir_liquid: { noPartId: true, pivot: [-1.3, LIQUID_BASE_Y, -0.55] },
+        brake_fluid_bottle: { partId: 'brake-fluid', pivot: [-2.0, 0.8, -0.45] },
+        brake_line: { partId: 'brake-hose', pivot: [0.0, 1.26, 0.05] },
+        bleeder: { partId: 'bleeder', pivot: [1.75, 1.26, 0.02] },
+        wheel_pad_a: { partId: 'brake-pad', pivot: [1.75541, 1.23541, -PAD_Z] },
+        wheel_pad_b: { partId: 'brake-pad', pivot: [1.75541, 1.23541, PAD_Z] },
+        leak_trace: { noPartId: true, pivot: [1.62, 0.012, 0.34] },
+      },
+      hotspots: ctx.hotspots,
     });
-    root.add(cradle);
+    const root = model.root;
 
-    const master = createMasterCylinder(mats, { length: 0.5, radius: 0.14 });
-    master.group.position.set(-1.3, 1.0, -0.55);
-    setPartId(master.group, 'master-cylinder');
-    root.add(master.group);
+    const reservoirLiquid = model.find('reservoir_liquid');
+    const padA = model.find('wheel_pad_a');
+    const padB = model.find('wheel_pad_b');
+    const leakTrace = model.find('leak_trace');
 
-    const reservoir: ReservoirHandle = createReservoirTank(mats, {
-      shape: 'tank',
-      width: 0.38,
-      depth: 0.26,
-      height: 0.3,
-      level: 0.6,
-    });
-    reservoir.group.position.set(-1.3, 1.16, -0.55);
-    // 上限 / 下限标记（液面高度 = bottomY + height*0.9*level）
-    const maxY = 0.025 + 0.3 * 0.9 * MAX_LEVEL;
-    const minY = 0.025 + 0.3 * 0.9 * MIN_LEVEL;
-    reservoir.group.add(
-      createBoxMesh([0.4, 0.012, 0.014], mats.aluminum, {
-        position: [0, maxY, 0.135],
-        name: 'max-line',
-      }),
-    );
-    reservoir.group.add(
-      createBoxMesh([0.4, 0.012, 0.014], mats.warning, {
-        position: [0, minY, 0.135],
-        name: 'min-line',
-      }),
-    );
-    setPartId(reservoir.group, 'reservoir-tank');
-    root.add(reservoir.group);
-
-    // 制动液瓶（DOT 指定種類）
-    const bottle = new THREE.Group();
-    bottle.name = 'brake-fluid-bottle';
-    bottle.position.set(-2.0, 0.8, -0.45);
-    const fluidMat = createGlowMaterial(PALETTE.oil, 0.45, { opacity: 0.85, transparent: true });
-    bottle.add(
-      createCylinderMesh(0.1, 0.1, 0.22, mats.glass, {
-        position: [0, 0.11, 0],
-        radialSegments: 18,
-        name: 'bottle-shell',
-      }),
-    );
-    bottle.add(
-      createCylinderMesh(0.04, 0.1, 0.06, mats.glass, {
-        position: [0, 0.25, 0],
-        radialSegments: 18,
-        name: 'bottle-shoulder',
-      }),
-    );
-    bottle.add(
-      createCylinderMesh(0.04, 0.04, 0.07, mats.steelDark, {
-        position: [0, 0.315, 0],
-        radialSegments: 14,
-        name: 'bottle-cap',
-      }),
-    );
-    bottle.add(
-      createCylinderMesh(0.09, 0.09, 0.15, fluidMat, {
-        position: [0, 0.08, 0],
-        radialSegments: 16,
-        name: 'bottle-fluid',
-      }),
-    );
-    setPartId(bottle, 'brake-fluid');
-    root.add(bottle);
-
-    /* ---------------- 轮端：卡钳 + 制动盘 ---------------- */
-    const wheel = createBrakeDiscAssembly(mats, { radius: 0.42, thickness: 0.06 });
-    wheel.group.position.set(1.5, 0.98, 0);
-    for (const pad of wheel.pads) {
-      setPartId(pad, 'brake-pad');
-      pad.scale.z = 1;
-    }
-    wheel.setBrake(0.5);
-    root.add(wheel.group);
-
-    // 支架
-    root.add(
-      createCylinderMesh(0.055, 0.055, 0.36, mats.steelDark, {
-        position: [1.5, 0.98, -0.2],
-        rotation: [Math.PI / 2, 0, 0],
-        radialSegments: 12,
-        name: 'axle',
-      }),
-    );
-    root.add(
-      createBoxMesh([0.14, 0.95, 0.14], mats.darkMetal, {
-        position: [1.5, 0.47, -0.42],
-        name: 'stand',
-      }),
-    );
-
-    /* ---------------- 制动管路 + 空气泡流动 ---------------- */
-    const linePath: [number, number, number][] = [
-      [-1.1, 1.18, -0.55],
-      [-0.75, 1.3, -0.35],
-      [0.0, 1.26, 0.02],
-      [0.85, 1.1, 0.16],
-      [1.35, 1.16, 0.1],
-      [1.7, 1.28, 0.03],
-    ];
-    const line = createPipe({
-      points: linePath,
-      radius: 0.026,
-      material: mats.steelDark,
-      tubularSegments: 48,
-      radialSegments: 8,
-      name: 'brake-line',
-    });
-    root.add(withAnchor(line.group, [0.0, 1.26, 0.05], 'brake-hose'));
-
-    // 放气螺钉 + 排油软管 + 接液瓶
-    const bleeder = createBleederScrew(mats);
-    bleeder.group.position.set(1.75, 1.26, 0.02);
-    setPartId(bleeder.group, 'bleeder');
-    root.add(bleeder.group);
-
-    const hosePath: [number, number, number][] = [
-      [1.75, 1.36, 0.02],
-      [1.92, 1.05, 0.14],
-      [2.08, 0.6, 0.14],
-      [2.12, 0.34, 0.12],
-    ];
-    root.add(
-      createPipe({
-        points: hosePath,
-        radius: 0.013,
-        material: mats.rubber,
-        tubularSegments: 20,
-        radialSegments: 6,
-        name: 'bleed-hose',
-      }).group,
-    );
-    const drainBottle = new THREE.Group();
-    drainBottle.name = 'drain-bottle';
-    drainBottle.position.set(2.12, 0, 0.12);
-    drainBottle.add(
-      createCylinderMesh(0.1, 0.1, 0.3, mats.glass, {
-        position: [0, 0.15, 0],
-        radialSegments: 16,
-        name: 'drain-shell',
-      }),
-    );
-    drainBottle.add(
-      createCylinderMesh(0.09, 0.09, 0.08, fluidMat, {
-        position: [0, 0.06, 0],
-        radialSegments: 14,
-        name: 'drain-fluid',
-      }),
-    );
-    root.add(drainBottle);
-
-    // 空气泡（管路内 + 经ブリーダ排出）
+    /* ---------------- 空气泡（管路内 + 経ブリーダ排出；Points のみ three.js） ---------------- */
     const airFlow = createFlow({
-      paths: [linePath, hosePath],
+      paths: [LINE_PATH, HOSE_PATH],
       color: 0xdfe6ee,
       count: 10,
       size: 0.05,
@@ -391,16 +264,6 @@ const scene: SceneDefinition = defineScene({
       name: 'air-bubbles',
     });
     root.add(airFlow.group);
-
-    // 漏液油迹（leak 参数打开时可见）
-    const leakMat = createGlowMaterial(PALETTE.oil, 0.4, { opacity: 0.75, transparent: true });
-    const leakTrace = createCylinderMesh(0.16, 0.2, 0.012, leakMat, {
-      position: [1.62, 0.012, 0.34],
-      radialSegments: 18,
-      name: 'leak-trace',
-    });
-    leakTrace.visible = false;
-    root.add(leakTrace);
 
     /* ---------------- 仪表 + 说明板 ---------------- */
     const gaugeLevel = createGauge({
@@ -453,14 +316,16 @@ const scene: SceneDefinition = defineScene({
       const wear = frac(params, 'wear', 10);
       const leak = flag(params, 'leak', false);
 
-      // 液位 + 上下限检查
-      reservoir.setLevel(level);
+      // 液位（底部基準で Y スケール）+ 上下限检查
+      reservoirLiquid.visible = level > 0.002;
+      reservoirLiquid.scale.y = Math.max(0.001, LIQUID_MAX_HEIGHT * level);
       gaugeLevel.update(level * 100);
       const levelOk = level >= MIN_LEVEL && level <= MAX_LEVEL;
 
       // 制动片磨损：摩擦材料变薄（沿轴向缩放）
       const padScale = 1 - wear * 0.85;
-      for (const pad of wheel.pads) pad.scale.z = padScale;
+      padA.scale.z = padScale;
+      padB.scale.z = padScale;
       gaugeWear.update((1 - wear) * 100);
 
       // 空气泡：エア抜き完成で消える
@@ -508,6 +373,8 @@ const scene: SceneDefinition = defineScene({
         plate.dispose();
         airFlow.dispose();
         disposeMaterials(mats);
+        fluidMat.dispose();
+        heatMat.dispose();
         disposeObject(root);
       },
     };

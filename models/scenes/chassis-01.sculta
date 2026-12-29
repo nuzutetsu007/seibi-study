@@ -1,0 +1,139 @@
+# chassis-01 フレームとボデー — フレーム付ボデー（商用車）vs モノコック・ボデー（乗用車）
+# 座標：sculta x = three.x, sculta y = -three.z, sculta z = three.y（単位：メートル）
+# three.js 側のバインド：
+#   frame_assembly / monocoque_assembly … 並べて比較・退避（pivot が three z = ∓1.05）
+#   frame_parts / side_member_l / cross_members / truck_body / bumper … パーツ partId
+#   mono_shell / mono_sides / mono_crumple … partId（monocoque / side-body / crumple-zone）
+#   mono_front / mono_rear … 潰れ（キャビン側の付け根が pivot）、mono_side_* / mono_roof / truck_body … 分解
+
+def tire(rr, ww, px, py, pz) = cyl(rr, ww, segs=18, axis=y, at=(px, py, pz))
+  | mat("rubber", color=(0.106, 0.122, 0.149), metallic=0.0, roughness=0.95)
+def rim(rr, ww, px, py, pz) = cyl(rr, ww, segs=16, axis=y, at=(px, py, pz))
+  | mat("steel", color=(0.604, 0.651, 0.698), metallic=0.85, roughness=0.35)
+def lip(rr, ww, px, py, pz) = pipe(rr * 1.02, rr * 0.949, ww * 0.9, segs=16, axis=y, at=(px, py, pz))
+  | mat("steel", color=(0.604, 0.651, 0.698), metallic=0.85, roughness=0.35)
+def hub(rr, ww, px, py, pz) = cyl(rr * 0.2, ww * 1.02, segs=12, axis=y, at=(px, py, pz))
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+
+# ---------------- 工位（タイル床） ----------------
+platform = box(3.2, 4.0, 0.12, at=(0, 0, -0.06))
+  | mat("floor", color=(0.078, 0.102, 0.133), metallic=0.25, roughness=0.85)
+
+# ================= 1. フレーム付ボデー（three z = -1.05 → sculta y = +1.05） =================
+# はしご型フレーム：左右のサイドメンバ + 4 本のクロスメンバ（three y = 0.34）
+side_member_l = box(2.34, 0.07, 0.12, at=(0, 1.38, 0.34))
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+side_member_r = box(2.34, 0.07, 0.12, at=(0, 0.72, 0.34))
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+cross_member_0 = box(0.10, 0.66, 0.10, at=(-0.93, 1.05, 0.34))
+  | mat("castIron", color=(0.290, 0.318, 0.357), metallic=0.5, roughness=0.75)
+cross_member_1 = box(0.10, 0.66, 0.10, at=(-0.31, 1.05, 0.34))
+  | mat("castIron", color=(0.290, 0.318, 0.357), metallic=0.5, roughness=0.75)
+cross_member_2 = box(0.10, 0.66, 0.10, at=(0.31, 1.05, 0.34))
+  | mat("castIron", color=(0.290, 0.318, 0.357), metallic=0.5, roughness=0.75)
+cross_member_3 = box(0.10, 0.66, 0.10, at=(0.93, 1.05, 0.34))
+  | mat("castIron", color=(0.290, 0.318, 0.357), metallic=0.5, roughness=0.75)
+
+# フレームの上に載せるボデー（キャブ + 荷台）
+tbody_cab = box(0.80, 0.86, 0.62, at=(-0.62, 1.05, 0.71))
+  | mat("body_shell", color=(0.561, 0.627, 0.690), metallic=0.42, roughness=0.5)
+tbody_bed = box(1.26, 0.86, 0.10, at=(0.52, 1.05, 0.45))
+  | mat("body_shell", color=(0.561, 0.627, 0.690), metallic=0.42, roughness=0.5)
+tbody_board_l = box(1.26, 0.04, 0.20, at=(0.52, 1.48, 0.60))
+  | mat("steel", color=(0.604, 0.651, 0.698), metallic=0.85, roughness=0.35)
+tbody_board_r = box(1.26, 0.04, 0.20, at=(0.52, 0.62, 0.60))
+  | mat("steel", color=(0.604, 0.651, 0.698), metallic=0.85, roughness=0.35)
+tbody_tail = box(0.04, 0.86, 0.20, at=(1.15, 1.05, 0.60))
+  | mat("steel", color=(0.604, 0.651, 0.698), metallic=0.85, roughness=0.35)
+tbody_windshield = box(0.03, 0.6536, 0.26, at=(-1.02, 1.05, 0.80))
+  | mat("glass", color=(0.561, 0.831, 0.910), metallic=0.1, roughness=0.08, alpha=0.18)
+tbody_win_l = box(0.34, 0.02, 0.24, at=(-0.66, 1.485, 0.80))
+  | mat("glass", color=(0.561, 0.831, 0.910), metallic=0.1, roughness=0.08, alpha=0.18)
+tbody_win_r = box(0.34, 0.02, 0.24, at=(-0.66, 0.615, 0.80))
+  | mat("glass", color=(0.561, 0.831, 0.910), metallic=0.1, roughness=0.08, alpha=0.18)
+
+# バンパ（衝撃をやわらげる）
+bumper = box(0.10, 0.88, 0.14, at=(-1.24, 1.05, 0.36))
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+
+# 車輪（半径 0.22 / 幅 0.16 / 半トレッド 0.44）
+fw_fl_tire = tire(0.22, 0.16, -0.62, 1.49, 0.22)
+fw_fl_rim = rim(0.1364, 0.1344, -0.62, 1.49, 0.22)
+fw_fl_lip = lip(0.1364, 0.16, -0.62, 1.49, 0.22)
+fw_fl_hub = hub(0.22, 0.16, -0.62, 1.49, 0.22)
+fw_fr_tire = tire(0.22, 0.16, -0.62, 0.61, 0.22)
+fw_fr_rim = rim(0.1364, 0.1344, -0.62, 0.61, 0.22)
+fw_fr_lip = lip(0.1364, 0.16, -0.62, 0.61, 0.22)
+fw_fr_hub = hub(0.22, 0.16, -0.62, 0.61, 0.22)
+fw_rl_tire = tire(0.22, 0.16, 0.68, 1.49, 0.22)
+fw_rl_rim = rim(0.1364, 0.1344, 0.68, 1.49, 0.22)
+fw_rl_lip = lip(0.1364, 0.16, 0.68, 1.49, 0.22)
+fw_rl_hub = hub(0.22, 0.16, 0.68, 1.49, 0.22)
+fw_rr_tire = tire(0.22, 0.16, 0.68, 0.61, 0.22)
+fw_rr_rim = rim(0.1364, 0.1344, 0.68, 0.61, 0.22)
+fw_rr_lip = lip(0.1364, 0.16, 0.68, 0.61, 0.22)
+fw_rr_hub = hub(0.22, 0.16, 0.68, 0.61, 0.22)
+
+# ================= 2. モノコック・ボデー（three z = +1.05 → sculta y = -1.05） =================
+mono_floor = box(1.24, 0.82, 0.09, at=(0, -1.05, 0.30))
+  | mat("body_shell", color=(0.561, 0.627, 0.690), metallic=0.42, roughness=0.5)
+mono_roof = box(1.1656, 0.82, 0.07, at=(0, -1.05, 0.795))
+  | mat("body_shell", color=(0.561, 0.627, 0.690), metallic=0.42, roughness=0.5)
+
+# サイド・ボデー（ロア / アッパのレール + ピラー）左右
+mono_side_l_lower = box(1.24, 0.05, 0.24, at=(0, -0.64, 0.46))
+  | mat("body_shell", color=(0.561, 0.627, 0.690), metallic=0.42, roughness=0.5)
+mono_side_l_upper = box(1.24, 0.05, 0.10, at=(0, -0.64, 0.71))
+  | mat("body_shell", color=(0.561, 0.627, 0.690), metallic=0.42, roughness=0.5)
+mono_side_l_pillar = box(0.07, 0.06, 0.42, at=(-0.55, -0.64, 0.55)) | array(3, step=(0.55, 0, 0))
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+mono_side_r_lower = box(1.24, 0.05, 0.24, at=(0, -1.46, 0.46))
+  | mat("body_shell", color=(0.561, 0.627, 0.690), metallic=0.42, roughness=0.5)
+mono_side_r_upper = box(1.24, 0.05, 0.10, at=(0, -1.46, 0.71))
+  | mat("body_shell", color=(0.561, 0.627, 0.690), metallic=0.42, roughness=0.5)
+mono_side_r_pillar = box(0.07, 0.06, 0.42, at=(-0.55, -1.46, 0.55)) | array(3, step=(0.55, 0, 0))
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+
+# フロント・ボデー（エンジンルーム）＝ 衝突で潰れる部分
+mono_front_panel = box(0.66, 0.7544, 0.36, at=(-0.95, -1.05, 0.44))
+  | mat("body_shell", color=(0.561, 0.627, 0.690), metallic=0.42, roughness=0.5)
+mono_front_bumper = box(0.10, 0.82, 0.14, at=(-1.33, -1.05, 0.40))
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+
+# リア・ボデー（トランク）＝ 衝突で潰れる部分
+mono_rear_panel = box(0.54, 0.7544, 0.34, at=(0.89, -1.05, 0.43))
+  | mat("body_shell", color=(0.561, 0.627, 0.690), metallic=0.42, roughness=0.5)
+mono_rear_bumper = box(0.10, 0.82, 0.14, at=(1.21, -1.05, 0.40))
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+
+# 車輪（半径 0.30 / 幅 0.16 / 半トレッド 0.46）
+mw_fl_tire = tire(0.30, 0.16, -0.95, -1.51, 0.30)
+mw_fl_rim = rim(0.186, 0.1344, -0.95, -1.51, 0.30)
+mw_fl_lip = lip(0.186, 0.16, -0.95, -1.51, 0.30)
+mw_fl_hub = hub(0.30, 0.16, -0.95, -1.51, 0.30)
+mw_fr_tire = tire(0.30, 0.16, -0.95, -0.59, 0.30)
+mw_fr_rim = rim(0.186, 0.1344, -0.95, -0.59, 0.30)
+mw_fr_lip = lip(0.186, 0.16, -0.95, -0.59, 0.30)
+mw_fr_hub = hub(0.30, 0.16, -0.95, -0.59, 0.30)
+mw_rl_tire = tire(0.30, 0.16, 0.89, -1.51, 0.30)
+mw_rl_rim = rim(0.186, 0.1344, 0.89, -1.51, 0.30)
+mw_rl_lip = lip(0.186, 0.16, 0.89, -1.51, 0.30)
+mw_rl_hub = hub(0.30, 0.16, 0.89, -1.51, 0.30)
+mw_rr_tire = tire(0.30, 0.16, 0.89, -0.59, 0.30)
+mw_rr_rim = rim(0.186, 0.1344, 0.89, -0.59, 0.30)
+mw_rr_lip = lip(0.186, 0.16, 0.89, -0.59, 0.30)
+mw_rr_hub = hub(0.30, 0.16, 0.89, -0.59, 0.30)
+
+# ---------------- グループ（ノード）構成 ----------------
+group("frame_assembly", ["side_member_l", "bumper"])
+group("frame_assembly/frame_parts", ["side_member_r", "cross_member_0", "cross_member_3"])
+group("frame_assembly/cross_members", ["cross_member_1", "cross_member_2"])
+group("frame_assembly/truck_body", ["tbody_cab", "tbody_bed", "tbody_board_l", "tbody_board_r", "tbody_tail", "tbody_windshield", "tbody_win_l", "tbody_win_r"])
+group("frame_assembly/frame_wheels", ["fw_fl_tire", "fw_fl_rim", "fw_fl_lip", "fw_fl_hub", "fw_fr_tire", "fw_fr_rim", "fw_fr_lip", "fw_fr_hub", "fw_rl_tire", "fw_rl_rim", "fw_rl_lip", "fw_rl_hub", "fw_rr_tire", "fw_rr_rim", "fw_rr_lip", "fw_rr_hub"])
+
+group("monocoque_assembly/mono_shell", ["mono_floor", "mono_roof"])
+group("monocoque_assembly/mono_shell/mono_sides/mono_side_l", ["mono_side_l_lower", "mono_side_l_upper", "mono_side_l_pillar"])
+group("monocoque_assembly/mono_shell/mono_sides/mono_side_r", ["mono_side_r_lower", "mono_side_r_upper", "mono_side_r_pillar"])
+group("monocoque_assembly/mono_shell/mono_crumple/mono_front", ["mono_front_panel", "mono_front_bumper"])
+group("monocoque_assembly/mono_shell/mono_crumple/mono_rear", ["mono_rear_panel", "mono_rear_bumper"])
+group("monocoque_assembly/mono_wheels", ["mw_fl_tire", "mw_fl_rim", "mw_fl_lip", "mw_fl_hub", "mw_fr_tire", "mw_fr_rim", "mw_fr_lip", "mw_fr_hub", "mw_rl_tire", "mw_rl_rim", "mw_rl_lip", "mw_rl_hub", "mw_rr_tire", "mw_rr_rim", "mw_rr_lip", "mw_rr_hub"])

@@ -7,32 +7,18 @@
  */
 import * as THREE from 'three';
 import {
-  createBackWall,
   createFlow,
   createGauge,
   createMaterials,
   createPlate,
-  createPlatform,
   defineScene,
   disposeMaterials,
   disposeObject,
-  setPartId,
+  loadScultaModel,
   type SceneDefinition,
   type SceneInstance,
   type SceneParams,
 } from '../../kit';
-import {
-  createFireExtinguisher,
-  createJack,
-  createJackStand,
-  createPpeStation,
-  createRefrigerantRecovery,
-  createSimpleCar,
-  createSpill,
-  createVentHood,
-  createWasteStation,
-  createWheelChock,
-} from './mat-b';
 
 type Scenario = 'safe' | 'no-stand' | 'no-vent' | 'oil-spill';
 
@@ -284,56 +270,66 @@ const scene: SceneDefinition = defineScene({
     },
   ],
 
-  build(): SceneInstance {
+  async build(ctx): Promise<SceneInstance> {
     const mats = createMaterials();
-    const root = new THREE.Group();
-    root.name = 'mat-05-root';
 
-    root.add(createPlatform({ width: 7.4, depth: 4.6 }));
-    root.add(createBackWall({ width: 8.2, height: 3.2, position: [0, 1.6, -2.36] }));
+    /* ---------------- 固有材質（Sculta の名前付き材質へ差し替え） ---------------- */
+    const plain = (color: number, metalness = 0.2, roughness = 0.6): THREE.MeshStandardMaterial =>
+      new THREE.MeshStandardMaterial({ color, metalness, roughness });
+    const customMats: THREE.MeshStandardMaterial[] = [
+      plain(0xd64545, 0.1, 0.25), // waste_acid
+      plain(0x1c1712, 0.35, 0.12), // spill_oil
+      plain(0xc9a06a, 0.05, 0.85), // ppe_glove
+      plain(0xe8eef4, 0.05, 0.8), // ppe_mask
+      plain(0xf5a524, 0.1, 0.6), // ppe_plug
+      plain(0x3b5f8f, 0.05, 0.8), // ppe_jacket
+      plain(0xc4322c, 0.35, 0.45), // ext_red
+      plain(0xb8352f, 0.4, 0.5), // jack_red
+      plain(0xd9a02b, 0.4, 0.5), // stand_yellow
+      plain(0x3a86b8, 0.5, 0.35), // tank_blue
+    ];
+    const customMaterialMap: Record<string, THREE.Material> = {
+      waste_acid: customMats[0],
+      spill_oil: customMats[1],
+      ppe_glove: customMats[2],
+      ppe_mask: customMats[3],
+      ppe_plug: customMats[4],
+      ppe_jacket: customMats[5],
+      ext_red: customMats[6],
+      jack_red: customMats[7],
+      stand_yellow: customMats[8],
+      tank_blue: customMats[9],
+    };
 
-    /* ---------------- 車両（ジャッキアップ） ---------------- */
-    const car = createSimpleCar(mats);
-    car.position.set(-0.9, CAR_LIFT, -0.45);
-    root.add(car);
+    /* ---------------- Sculta 模型：工場 + 車両 + 安全衛生道具 ---------------- */
+    const model = await loadScultaModel('mat-05', {
+      mats,
+      rootName: 'mat-05-root',
+      materials: customMaterialMap,
+      bindings: {
+        car: { noPartId: true, pivot: [-0.9, CAR_LIFT, -0.45] },
+        ppe_station: 'ppe',
+        fire_extinguisher: 'fire-extinguisher',
+        jack: 'jack',
+        jack_stand_a: 'jack-stand',
+        jack_stand_b: 'jack-stand',
+        wheel_chock: 'jack-stand',
+        vent_hood: 'ventilation',
+        fan: { noPartId: true, pivot: [-0.8, 2.47, -0.45] },
+        waste_station: 'waste',
+        refrigerant_recovery: 'refrigerant',
+        oil_spill: {},
+      },
+      hotspots: ctx.hotspots,
+    });
+    const root = model.root;
 
-    /* ---------------- 保護具ステーション ---------------- */
-    const ppe = createPpeStation(mats);
-    ppe.position.set(-3.0, 1.6, -2.26);
-    setPartId(ppe, 'ppe');
-    root.add(ppe);
+    const car = model.find('car');
+    const stands = [model.find('jack_stand_a'), model.find('jack_stand_b')];
+    const fan = model.find('fan');
+    const spill = model.find('oil_spill');
 
-    /* ---------------- 消火器 ---------------- */
-    const extinguisher = createFireExtinguisher(mats);
-    extinguisher.position.set(1.1, 0, -1.95);
-    setPartId(extinguisher, 'fire-extinguisher');
-    root.add(extinguisher);
-
-    /* ---------------- ジャッキ・スタンド・車止め ---------------- */
-    const jack = createJack(mats);
-    jack.position.set(0.32, 0, -0.5);
-    setPartId(jack, 'jack');
-    root.add(jack);
-
-    const stands: THREE.Group[] = [];
-    for (const sx of [-1.85, -0.1]) {
-      const stand = createJackStand(mats, 0.6);
-      stand.position.set(sx, 0, -0.28);
-      setPartId(stand, 'jack-stand');
-      root.add(stand);
-      stands.push(stand);
-    }
-    const chock = createWheelChock(mats);
-    chock.position.set(0.05, 0, 0.66);
-    setPartId(chock, 'jack-stand');
-    root.add(chock);
-
-    /* ---------------- 局所排気装置 ---------------- */
-    const hood = createVentHood(mats);
-    hood.group.position.set(-0.8, 2.05, -0.45);
-    setPartId(hood.group, 'ventilation');
-    root.add(hood.group);
-
+    /* ---------------- 蒸気 / 気流（Points 効果は three.js 側） ---------------- */
     const vapor = createFlow({
       paths: [
         [
@@ -376,22 +372,7 @@ const scene: SceneDefinition = defineScene({
     });
     root.add(airflow.group);
 
-    /* ---------------- 廃油・廃液／冷媒回収／油汚れ ---------------- */
-    const waste = createWasteStation(mats);
-    waste.group.position.set(2.3, 0, 0.9);
-    setPartId(waste.group, 'waste');
-    root.add(waste.group);
-
-    const recovery = createRefrigerantRecovery(mats);
-    recovery.position.set(3.1, 0, -0.7);
-    setPartId(recovery, 'refrigerant');
-    root.add(recovery);
-
-    const spill = createSpill();
-    spill.position.set(1.75, 0, -0.85);
-    root.add(spill);
-
-    /* ---------------- 掲示板・計器 ---------------- */
+    /* ---------------- 掲示板・計器（CanvasTexture，動的テキスト / 読み取り） ---------------- */
     const lawPlate = createPlate({
       title: '道路運送車両法と資格',
       lines: [
@@ -464,7 +445,7 @@ const scene: SceneDefinition = defineScene({
       // 換気
       const ventEffective = scenario === 'no-vent' ? Math.min(vent, 10) : vent;
       fanPhase += dt * (0.4 + (ventEffective / 100) * 9);
-      hood.fan.rotation.y = fanPhase;
+      fan.rotation.y = fanPhase;
       ventGauge.update(ventEffective);
 
       const ventilated = ventEffective >= 50;
@@ -508,6 +489,7 @@ const scene: SceneDefinition = defineScene({
         firePlate.dispose();
         statusPlate.dispose();
         disposeMaterials(mats);
+        disposeMaterials(customMats);
         disposeObject(root);
       },
     };

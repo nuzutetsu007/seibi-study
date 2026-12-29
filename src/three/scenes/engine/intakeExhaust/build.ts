@@ -1,6 +1,10 @@
 /**
  * engine-05 シーン本体のビルド（低ポリゴン剖面エンジン + 吸排気路 + 簡易ガレージ）。
  *
+ * 静的形状（ガレージ・シャッター・エンジン・吸排気路・マフラ・点検パーツ）は Sculta モデル
+ * （models/scenes/engine-05.sculta）から読み込む。three.js 側は可動部（スラット・スロットル蝶弁・
+ * クランク/ピストン/バルブ・エンジン微振動）と CanvasTexture パネル・流れの粒子を担当する。
+ *
  * レイアウト（ワールド座標）：
  *   ・エンジン（直列 4 気筒の剖面）中心 x=0、シリンダ中心 y≈1.25〜2.25、クランク軸 y=1.08
  *   ・吸気：エア・クリーナ（左 x≈-3.15）→ ダクト → スロットル（-2.1）→ プレナム → ランナー → シリンダ
@@ -15,17 +19,9 @@ import {
   createMaterials,
   disposeMaterials,
 } from '../../../core/materials';
-import {
-  createBoxMesh,
-  createCylinderMesh,
-  createCurve,
-  createSphereMesh,
-  createTorusMesh,
-  createTubeMesh,
-  disposeObject,
-  setPartId,
-} from '../../../core/parts';
+import { createCurve, disposeObject } from '../../../core/parts';
 import { clamp, pistonOffset } from '../../../core/kinematics';
+import { loadScultaModel } from '../../../kit';
 import type { SceneBuildContext, SceneInstance, SceneParams } from '../../../core/types';
 import { layoutLabels, type DeclutterLabel, type ScreenRect } from './declutter';
 import { createFlowEffects } from './effects';
@@ -70,11 +66,6 @@ function stdMat(
   opts: THREE.MeshStandardMaterialParameters = {},
 ): THREE.MeshStandardMaterial {
   return new THREE.MeshStandardMaterial({ color, metalness: 0.6, roughness: 0.5, ...opts });
-}
-
-/** 1 点で決まる向き（torus の軸 +Z を direction に向ける） */
-function orientRing(mesh: THREE.Mesh, direction: THREE.Vector3): void {
-  mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), direction.clone().normalize());
 }
 
 /* ------------------------------------------------------------------ */
@@ -229,13 +220,15 @@ function drawNightBackdrop(ctx: CanvasRenderingContext2D, w: number, h: number):
 /* ビルド                                                              */
 /* ------------------------------------------------------------------ */
 
-export function buildIntakeExhaustScene(ctx: SceneBuildContext): SceneInstance {
+export async function buildIntakeExhaustScene(ctx: SceneBuildContext): Promise<SceneInstance> {
   const mats = createMaterials();
   const root = new THREE.Group();
   root.name = 'engine-05-root';
 
   /** dispose 時にまとめて解放する CanvasTexture */
   const textures: THREE.Texture[] = [];
+  /** このシーン専用の追加マテリアル（Sculta の材質名に割り当てる） */
+  const extraMaterials: THREE.Material[] = [];
 
   /* ------------------- 标签投影锚点（屏幕空间避让用） ------------------- */
   // 先于零件加入 root：引擎 followPart 取第一个同 partId 对象，会同这些锚点投影标签。
@@ -261,39 +254,126 @@ export function buildIntakeExhaustScene(ctx: SceneBuildContext): SceneInstance {
   });
   const labelObstacles: ScreenRect[] = [];
 
-  /* ================================================================ */
-  /* 1. 簡易ガレージ（床・壁・シャッター・照明・CO 表示）              */
-  /* ================================================================ */
-
-  const garage = new THREE.Group();
-  garage.name = 'garage';
-  root.add(garage);
-
+  /* ---------------------- シーン専用マテリアル（材質名で割り当て） ---------------------- */
   const wallMat = stdMat(0x161d27, { metalness: 0.12, roughness: 0.92 });
   const slatMat = stdMat(0x39434f, { metalness: 0.75, roughness: 0.4 });
-
-  // 床
-  garage.add(createBoxMesh([15, 0.2, 8.4], mats.floor, { position: [0.35, -0.1, -0.2] }));
-
-  // 作業エリアの標示ライン
   const hazardMat = stdMat(0x8a6a22, { metalness: 0.1, roughness: 0.85 });
-  garage.add(createBoxMesh([5.3, 0.02, 0.08], hazardMat, { position: [-0.35, 0.012, 1.36] }));
-  garage.add(createBoxMesh([5.3, 0.02, 0.08], hazardMat, { position: [-0.35, 0.012, -1.32] }));
-  garage.add(createBoxMesh([0.08, 0.02, 2.68], hazardMat, { position: [-3.0, 0.012, 0.02] }));
-  garage.add(createBoxMesh([0.08, 0.02, 2.68], hazardMat, { position: [2.3, 0.012, 0.02] }));
-
-  // 奥の壁（シャッター用の開口を四角に切る：左・右・上）
-  garage.add(createBoxMesh([8.15, 4.4, 0.2], wallMat, { position: [-3.075, 2.2, WALL_Z] }));
-  garage.add(createBoxMesh([2.95, 4.4, 0.2], wallMat, { position: [6.375, 2.2, WALL_Z] }));
-  garage.add(createBoxMesh([3.9, 1.1, 0.2], wallMat, { position: [2.95, 3.85, WALL_Z] }));
-  // 左の袖壁
-  garage.add(createBoxMesh([0.2, 4.4, 8.4], wallMat, { position: [-7.15, 2.2, -0.2] }));
-  // 梁
-  garage.add(
-    createBoxMesh([15, 0.2, 0.34], stdMat(0x1d2633, { metalness: 0.3, roughness: 0.8 }), {
-      position: [0.35, 4.3, -4.05],
-    }),
+  const beamMat = stdMat(0x1d2633, { metalness: 0.3, roughness: 0.8 });
+  const housingMat = stdMat(0x2a3340, { metalness: 0.7, roughness: 0.5 });
+  const shadeMat = stdMat(0x2c3644, { metalness: 0.7, roughness: 0.45 });
+  const standMat = stdMat(0x232c38, { metalness: 0.5, roughness: 0.6 });
+  const elementMat = stdMat(0xd7c49a, { metalness: 0, roughness: 0.95 });
+  const baffleMat = stdMat(0x7c8794, { metalness: 0.8, roughness: 0.4 });
+  const crankMarkMat = stdMat(0xf0a020, { metalness: 0.4, roughness: 0.4 });
+  const lampMat = createGlowMaterial(0xfff0d2, 1.5);
+  const tankGlassMat = stdMat(0xbfd6e4, {
+    metalness: 0.05,
+    roughness: 0.12,
+    transparent: true,
+    opacity: 0.24,
+    depthWrite: false,
+  });
+  const tankMarkMat = createGlowMaterial(0xe8eef4, 0.5);
+  // 回転灯（CO が溜まると赤く点滅）
+  const beaconMat = new THREE.MeshStandardMaterial({
+    color: 0x4a1114,
+    emissive: new THREE.Color(0xff2d2d),
+    emissiveIntensity: 0.15,
+    metalness: 0.3,
+    roughness: 0.4,
+  });
+  extraMaterials.push(
+    wallMat, slatMat, hazardMat, beamMat, housingMat, shadeMat, standMat, elementMat,
+    baffleMat, crankMarkMat, lampMat, tankGlassMat, tankMarkMat, beaconMat,
   );
+
+  /* ------------------------------ Sculta モデル ------------------------------ */
+  const model = await loadScultaModel('engine-05', {
+    mats,
+    rootName: 'engine-05-model',
+    materials: {
+      wall: wallMat,
+      slat: slatMat,
+      hazard: hazardMat,
+      beam: beamMat,
+      shutter_housing: housingMat,
+      pendant_shade: shadeMat,
+      stand: standMat,
+      element: elementMat,
+      baffle: baffleMat,
+      crank_mark: crankMarkMat,
+      work_lamp: lampMat,
+      beacon: beaconMat,
+      tank_glass: tankGlassMat,
+      tank_mark: tankMarkMat,
+    },
+    bindings: {
+      engine: { pivot: [0, 0, 0], noPartId: true },
+      engine_block: { noPartId: true },
+      clr_lid: 'air-cleaner',
+      clr_base: 'air-cleaner',
+      element: 'element',
+      throttle: 'throttle',
+      throttle_pivot: { pivot: [-2.1, 2.95, -0.55], noPartId: true },
+      intake_manifold: 'intake-manifold',
+      exhaust_manifold: 'exhaust-manifold',
+      muffler: 'muffler',
+      exhaust_tip: 'exhaust-gas',
+      dip_handle: 'oil-level-gauge',
+      dip_blade: 'oil-level-gauge',
+      reserve_tank: 'reserve-tank',
+      warning_lamp: 'warning-lamp',
+      crank_rotating: { pivot: [0, CRANK_Y, 0], noPartId: true },
+      piston_0: { pivot: [CYL_X[0], CRANK_Y + 0.6, 0], noPartId: true },
+      piston_1: { pivot: [CYL_X[1], CRANK_Y + 0.6, 0], noPartId: true },
+      piston_2: { pivot: [CYL_X[2], CRANK_Y + 0.6, 0], noPartId: true },
+      piston_3: { pivot: [CYL_X[3], CRANK_Y + 0.6, 0], noPartId: true },
+      rod_0: { pivot: [CYL_X[0], CRANK_Y + 0.3, 0], noPartId: true },
+      rod_1: { pivot: [CYL_X[1], CRANK_Y + 0.3, 0], noPartId: true },
+      rod_2: { pivot: [CYL_X[2], CRANK_Y + 0.3, 0], noPartId: true },
+      rod_3: { pivot: [CYL_X[3], CRANK_Y + 0.3, 0], noPartId: true },
+      // バルブ（吸気 = three z -0.16 ／ 排気 = three z +0.16）
+      valve_0_0: { pivot: [CYL_X[0], VALVE_BASE_Y, -0.16], noPartId: true },
+      valve_0_1: { pivot: [CYL_X[0], VALVE_BASE_Y, 0.16], noPartId: true },
+      valve_1_0: { pivot: [CYL_X[1], VALVE_BASE_Y, -0.16], noPartId: true },
+      valve_1_1: { pivot: [CYL_X[1], VALVE_BASE_Y, 0.16], noPartId: true },
+      valve_2_0: { pivot: [CYL_X[2], VALVE_BASE_Y, -0.16], noPartId: true },
+      valve_2_1: { pivot: [CYL_X[2], VALVE_BASE_Y, 0.16], noPartId: true },
+      valve_3_0: { pivot: [CYL_X[3], VALVE_BASE_Y, -0.16], noPartId: true },
+      valve_3_1: { pivot: [CYL_X[3], VALVE_BASE_Y, 0.16], noPartId: true },
+      slat_0: { noPartId: true },
+      slat_1: { noPartId: true },
+      slat_2: { noPartId: true },
+      slat_3: { noPartId: true },
+      slat_4: { noPartId: true },
+      slat_5: { noPartId: true },
+      slat_6: { noPartId: true },
+      slat_7: { noPartId: true },
+      slat_8: { noPartId: true },
+      slat_9: { noPartId: true },
+      slat_10: { noPartId: true },
+    },
+    hotspots: ctx.hotspots,
+  });
+  root.add(model.root);
+
+  /* ---------------------- アニメーション対象ノード ---------------------- */
+  const engineGroup = model.find('engine');
+  const crankGroup = model.find('crank_rotating');
+  const throttlePivot = model.find('throttle_pivot');
+  const slats = Array.from({ length: SLAT_COUNT }, (_v, i) => model.find(`slat_${i}`));
+  const pistons = [0, 1, 2, 3].map((i) => model.find(`piston_${i}`));
+  const rods = [0, 1, 2, 3].map((i) => model.find(`rod_${i}`));
+  const valves: { group: THREE.Object3D; cylinder: number; intake: boolean }[] = [];
+  for (let i = 0; i < CYL_X.length; i++) {
+    for (const intake of [true, false]) {
+      valves.push({ group: model.find(`valve_${i}_${intake ? 0 : 1}`), cylinder: i, intake });
+    }
+  }
+
+  /* ================================================================ */
+  /* 1. 動的な演出（夜の外景・CO 計器 / 警告板・作業灯・CO 警告灯）      */
+  /* ================================================================ */
 
   // シャッターの外（夜の外景）
   const nightHandle = createPanelTexture(256, 216, drawNightBackdrop);
@@ -305,79 +385,17 @@ export function buildIntakeExhaustScene(ctx: SceneBuildContext): SceneInstance {
   });
   const outside = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 3.7), outsideMat);
   outside.position.set(2.95, 1.65, WALL_Z - 1.8);
-  garage.add(outside);
-
-  // 巻き上げシャッター（スラットは開閉で visible を切り替える）
-  const shutter = new THREE.Group();
-  shutter.name = 'shutter';
-  garage.add(shutter);
-  const slats: THREE.Mesh[] = [];
-  for (let i = 0; i < SLAT_COUNT; i++) {
-    const slat = createBoxMesh([3.84, SLAT_H - 0.015, 0.07], slatMat, {
-      position: [(DOOR.x0 + DOOR.x1) / 2, 0.02 + SLAT_H * (i + 0.5), DOOR.z],
-    });
-    slats.push(slat);
-    shutter.add(slat);
-  }
-  // 巻き取りハウジング + ガイドレール
-  garage.add(
-    createBoxMesh([4.14, 0.34, 0.34], stdMat(0x2a3340, { metalness: 0.7, roughness: 0.5 }), {
-      position: [(DOOR.x0 + DOOR.x1) / 2, 3.46, DOOR.z],
-    }),
-  );
-  garage.add(createBoxMesh([0.12, DOOR.top, 0.2], slatMat, { position: [DOOR.x0 - 0.02, 1.65, DOOR.z] }));
-  garage.add(createBoxMesh([0.12, DOOR.top, 0.2], slatMat, { position: [DOOR.x1 + 0.02, 1.65, DOOR.z] }));
-
-  // 作業灯（バー 3 本 + エンジン上のペンダント）
-  const lampMat = createGlowMaterial(0xfff0d2, 1.5);
-  garage.add(createBoxMesh([3.6, 0.1, 0.14], lampMat, { position: [2.95, 3.64, DOOR.z + 0.2] }));
-  garage.add(createBoxMesh([2.4, 0.14, 0.12], lampMat, { position: [-2.6, 3.4, WALL_Z + 0.22] }));
-  garage.add(createBoxMesh([2.4, 0.14, 0.12], lampMat, { position: [-5.4, 3.4, WALL_Z + 0.22] }));
-
-  const pendant = new THREE.Group();
-  pendant.position.set(-0.1, 0, 0.35);
-  garage.add(pendant);
-  pendant.add(
-    createCylinderMesh(0.015, 0.015, 1.1, mats.darkMetal, { position: [0, 3.85, 0], radialSegments: 6 }),
-  );
-  pendant.add(
-    createCylinderMesh(0.16, 0.44, 0.3, stdMat(0x2c3644, { metalness: 0.7, roughness: 0.45, side: THREE.DoubleSide }), {
-      position: [0, 3.3, 0],
-      radialSegments: 18,
-      openEnded: true,
-    }),
-  );
-  pendant.add(createSphereMesh(0.13, lampMat, { position: [0, 3.2, 0], segments: 10 }));
+  root.add(outside);
 
   // 常設の作業灯（1 灯だけ足す）
   const workLight = new THREE.PointLight(0xffe9c4, 2.4, 14, 1.3);
   workLight.position.set(-0.1, 3.0, 0.35);
-  garage.add(workLight);
-
-  // 回転灯（CO が溜まると赤く点滅）
-  const beaconMat = new THREE.MeshStandardMaterial({
-    color: 0x4a1114,
-    emissive: new THREE.Color(0xff2d2d),
-    emissiveIntensity: 0.15,
-    metalness: 0.3,
-    roughness: 0.4,
-  });
-  garage.add(
-    createSphereMesh(0.16, beaconMat, { position: [0.35, 3.62, WALL_Z + 0.2], hemisphere: true, segments: 12 }),
-  );
-  garage.add(
-    createCylinderMesh(0.2, 0.2, 0.08, mats.darkMetal, {
-      position: [0.35, 3.58, WALL_Z + 0.2],
-      radialSegments: 12,
-    }),
-  );
-  // 壁ぎわの赤いラインバー（同じマテリアルで一緒に点滅）
-  garage.add(createBoxMesh([7.6, 0.06, 0.06], beaconMat, { position: [-3.2, 0.12, WALL_Z + 0.14] }));
+  root.add(workLight);
 
   // CO 計器（動的に描き直す）
   let gaugeValue = 0;
-  const gaugeHandle: PanelTexture | null = createPanelTexture(256, 148, (ctx, w, h) =>
-    drawCoGauge(ctx, w, h, gaugeValue),
+  const gaugeHandle: PanelTexture | null = createPanelTexture(256, 148, (c, w, h) =>
+    drawCoGauge(c, w, h, gaugeValue),
   );
   if (gaugeHandle) textures.push(gaugeHandle.texture);
   const gaugeMat = new THREE.MeshBasicMaterial({
@@ -386,7 +404,7 @@ export function buildIntakeExhaustScene(ctx: SceneBuildContext): SceneInstance {
   });
   const gaugePanel = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.64), gaugeMat);
   gaugePanel.position.set(0.3, 2.72, WALL_Z + 0.16);
-  garage.add(gaugePanel);
+  root.add(gaugePanel);
 
   // CO 警告板（coLevel が上がると点滅しながら浮かび上がる）
   const warnHandle = createPanelTexture(512, 256, drawCoWarning);
@@ -400,457 +418,13 @@ export function buildIntakeExhaustScene(ctx: SceneBuildContext): SceneInstance {
   const warnPanel = new THREE.Mesh(new THREE.PlaneGeometry(2.3, 1.15), warnMat);
   warnPanel.position.set(-2.7, 2.6, WALL_Z + 0.17);
   warnPanel.visible = false;
-  garage.add(warnPanel);
+  root.add(warnPanel);
 
-  /* ================================================================ */
-  /* 2. エンジン本体（直列 4 気筒・剖面）                              */
-  /* ================================================================ */
-
-  const engineGroup = new THREE.Group();
-  engineGroup.name = 'engine';
-  root.add(engineGroup);
-
-  // エンジン・スタンド（床から 0.72 の高さ）
-  engineGroup.add(
-    createBoxMesh([4.9, 0.1, 2.2], stdMat(0x232c38, { metalness: 0.5, roughness: 0.6 }), {
-      position: [-0.35, STAND_TOP - 0.05, 0.05],
-    }),
-  );
-  const legPositions: [number, number][] = [
-    [-2.6, -0.85],
-    [1.9, -0.85],
-    [-2.6, 0.95],
-    [1.9, 0.95],
-  ];
-  for (const [lx, lz] of legPositions) {
-    engineGroup.add(
-      createBoxMesh([0.14, STAND_TOP - 0.1, 0.14], mats.darkMetal, {
-        position: [lx, (STAND_TOP - 0.1) / 2, lz],
-      }),
-    );
-  }
-
-  // シリンダ・ブロック：半透明の剖面シェル + 実体の背面 / 側壁
-  const blockHeight = BLOCK_TOP - BLOCK_BOTTOM;
-  engineGroup.add(
-    createBoxMesh([3.4, blockHeight, 1.1], mats.cutaway, {
-      position: [0, (BLOCK_BOTTOM + BLOCK_TOP) / 2, 0],
-    }),
-  );
-  engineGroup.add(
-    createBoxMesh([3.4, blockHeight, 0.08], mats.castIron, {
-      position: [0, (BLOCK_BOTTOM + BLOCK_TOP) / 2, -0.53],
-    }),
-  );
-  engineGroup.add(
-    createBoxMesh([0.09, blockHeight, 1.1], mats.castIron, {
-      position: [-1.72, (BLOCK_BOTTOM + BLOCK_TOP) / 2, 0],
-    }),
-  );
-  engineGroup.add(
-    createBoxMesh([0.09, blockHeight, 1.1], mats.castIron, {
-      position: [1.72, (BLOCK_BOTTOM + BLOCK_TOP) / 2, 0],
-    }),
-  );
-  // ヘッド・ガスケット + シリンダ・ヘッド（剖面）
-  engineGroup.add(createBoxMesh([3.46, 0.05, 1.14], mats.steel, { position: [0, BLOCK_TOP + 0.015, 0] }));
-  engineGroup.add(createBoxMesh([3.5, 0.32, 0.86], mats.cutaway, { position: [0, HEAD_BOTTOM + 0.16, 0] }));
-
-  // ピストン + コンロッド
-  const pistons: THREE.Group[] = [];
-  const rods: THREE.Mesh[] = [];
-  for (let i = 0; i < CYL_X.length; i++) {
-    const piston = new THREE.Group();
-    piston.position.set(CYL_X[i], CRANK_Y + 0.6, 0);
-    piston.add(createCylinderMesh(0.2, 0.2, 0.32, mats.aluminum, { radialSegments: 20 }));
-    // ピストン・リング
-    piston.add(
-      createTorusMesh(0.205, 0.016, mats.darkMetal, {
-        position: [0, 0.12, 0],
-        rotation: [Math.PI / 2, 0, 0],
-        radialSegments: 8,
-        tubularSegments: 22,
-      }),
-    );
-    piston.add(
-      createTorusMesh(0.205, 0.016, mats.darkMetal, {
-        position: [0, 0.07, 0],
-        rotation: [Math.PI / 2, 0, 0],
-        radialSegments: 8,
-        tubularSegments: 22,
-      }),
-    );
-    engineGroup.add(piston);
-    pistons.push(piston);
-
-    const rod = createBoxMesh([0.075, 1, 0.13], mats.steelDark, { position: [CYL_X[i], CRANK_Y + 0.3, 0] });
-    engineGroup.add(rod);
-    rods.push(rod);
-  }
-
-  // クランクシャフト（グループ原点 = クランク軸。rotation.x で回す）
-  const crankGroup = new THREE.Group();
-  crankGroup.position.set(0, CRANK_Y, 0);
-  engineGroup.add(crankGroup);
-  crankGroup.add(
-    createCylinderMesh(0.085, 0.085, 3.5, mats.steelDark, {
-      rotation: [0, 0, Math.PI / 2],
-      radialSegments: 14,
-    }),
-  );
-  const crankMarkMat = stdMat(0xf0a020, { metalness: 0.4, roughness: 0.4 });
-  for (let i = 0; i < CYL_X.length; i++) {
-    const sign = CYL_PHASE_DEG[i] % 360 === 0 ? 1 : -1;
-    crankGroup.add(
-      createCylinderMesh(0.075, 0.075, 0.26, mats.steelDark, {
-        position: [CYL_X[i], sign * CRANK_R, 0],
-        rotation: [0, 0, Math.PI / 2],
-        radialSegments: 12,
-      }),
-    );
-    for (const dx of [-0.15, 0.15]) {
-      crankGroup.add(
-        createBoxMesh([0.06, 0.46, 0.2], mats.steelDark, {
-          position: [CYL_X[i] + dx, sign * CRANK_R * 0.5, 0],
-        }),
-      );
-    }
-  }
-  // フライホイール + 回転がわかるマーク
-  crankGroup.add(
-    createCylinderMesh(0.34, 0.34, 0.1, mats.steelDark, {
-      position: [1.86, 0, 0],
-      rotation: [0, 0, Math.PI / 2],
-      radialSegments: 22,
-    }),
-  );
-  crankGroup.add(createBoxMesh([0.1, 0.06, 0.14], crankMarkMat, { position: [1.88, 0.27, 0] }));
-
-  // バルブ（吸気 2 本 / 排気 2 本ずつ）
-  const valves: { group: THREE.Group; cylinder: number; intake: boolean }[] = [];
-  for (let i = 0; i < CYL_X.length; i++) {
-    for (const intake of [true, false]) {
-      const group = new THREE.Group();
-      group.position.set(CYL_X[i], VALVE_BASE_Y, intake ? -0.16 : 0.16);
-      group.add(
-        createCylinderMesh(0.095, 0.075, 0.045, mats.steel, {
-          position: [0, -0.075, 0],
-          radialSegments: 14,
-        }),
-      );
-      group.add(
-        createCylinderMesh(0.028, 0.028, 0.6, mats.steel, {
-          position: [0, 0.28, 0],
-          radialSegments: 10,
-        }),
-      );
-      group.add(
-        createCylinderMesh(0.055, 0.055, 0.05, mats.chrome, {
-          position: [0, 0.58, 0],
-          radialSegments: 10,
-        }),
-      );
-      engineGroup.add(group);
-      valves.push({ group, cylinder: i, intake });
-    }
-  }
-
-  /* ============================ 吸気系 ============================ */
-
-  // エア・クリーナ（剖面：半透明カン + プリーツのエレメント）
-  const cleaner = new THREE.Group();
-  cleaner.name = 'air-cleaner';
-  engineGroup.add(cleaner);
-  const elementMat = stdMat(0xd7c49a, { metalness: 0, roughness: 0.95, flatShading: true });
-  const cleanerShell = createCylinderMesh(0.62, 0.62, 0.5, mats.cutaway, {
-    position: [-3.15, 2.7, 0.15],
-    radialSegments: 26,
-    openEnded: true,
-  });
-  cleaner.add(cleanerShell);
-  const element = createCylinderMesh(0.45, 0.45, 0.34, elementMat, {
-    position: [-3.15, 2.7, 0.15],
-    radialSegments: 14,
-  });
-  setPartId(element, 'element');
-  cleaner.add(element);
-  const cleanerLid = new THREE.Group();
-  cleanerLid.position.set(-3.15, 2.97, 0.15);
-  cleanerLid.add(createCylinderMesh(0.66, 0.66, 0.09, mats.steelDark, { radialSegments: 26 }));
-  cleanerLid.add(
-    createCylinderMesh(0.07, 0.07, 0.08, mats.chrome, { position: [0, 0.08, 0], radialSegments: 8 }),
-  );
-  setPartId(cleanerLid, 'air-cleaner');
-  cleaner.add(cleanerLid);
-  const cleanerBase = createCylinderMesh(0.66, 0.66, 0.08, mats.steelDark, {
-    position: [-3.15, 2.43, 0.15],
-    radialSegments: 26,
-  });
-  setPartId(cleanerBase, 'air-cleaner');
-  cleaner.add(cleanerBase);
-  // 吸入口のダクト（左）
-  cleaner.add(
-    createCylinderMesh(0.13, 0.13, 0.6, mats.plastic, {
-      position: [-3.9, 2.72, 0.15],
-      rotation: [0, 0, Math.PI / 2],
-      radialSegments: 14,
-    }),
-  );
-
-  // エア・クリーナ → スロットル のダクト
-  engineGroup.add(
-    createTubeMesh(
-      [
-        [-2.86, 2.78, 0.06],
-        [-2.68, 2.9, -0.22],
-        [-2.5, 2.95, -0.45],
-        [-2.33, 2.95, -0.54],
-      ],
-      0.12,
-      mats.plastic,
-      { tubularSegments: 24, radialSegments: 12 },
-    ),
-  );
-
-  // スロットル・バルブ（バタフライ板が開度に応じて回る）
-  const throttleGroup = new THREE.Group();
-  throttleGroup.name = 'throttle';
-  throttleGroup.position.set(-2.1, 2.95, -0.55);
-  engineGroup.add(throttleGroup);
-
-  const throttlePivot = new THREE.Group();
-  throttleGroup.add(throttlePivot);
-  const throttlePlate = createCylinderMesh(0.26, 0.26, 0.035, mats.chrome, {
-    rotation: [0, 0, Math.PI / 2],
-    radialSegments: 26,
-  });
-  setPartId(throttlePlate, 'throttle');
-  throttlePivot.add(throttlePlate);
-  const throttleShaft = createCylinderMesh(0.04, 0.04, 0.78, mats.steelDark, { radialSegments: 10 });
-  setPartId(throttleShaft, 'throttle');
-  throttlePivot.add(throttleShaft);
-  const throttleLever = createBoxMesh([0.26, 0.055, 0.07], crankMarkMat, {
-    position: [0.1, 0.44, 0],
-  });
-  setPartId(throttleLever, 'throttle');
-  throttlePivot.add(throttleLever);
-
-  for (const dx of [-0.24, 0.24]) {
-    const flange = createCylinderMesh(0.34, 0.34, 0.06, mats.steelDark, {
-      position: [dx, 0, 0],
-      rotation: [0, 0, Math.PI / 2],
-      radialSegments: 24,
-    });
-    setPartId(flange, 'throttle');
-    throttleGroup.add(flange);
-  }
-  // 半透明のボア（中が見える）
-  throttleGroup.add(
-    createCylinderMesh(0.3, 0.3, 0.42, mats.cutaway, {
-      rotation: [0, 0, Math.PI / 2],
-      radialSegments: 24,
-      openEnded: true,
-    }),
-  );
-
-  // インテーク・マニホールド（プレナム + 4 本のランナー）
-  const intakeManifold = new THREE.Group();
-  intakeManifold.name = 'intake-manifold';
-  engineGroup.add(intakeManifold);
-  const plenum = createCylinderMesh(0.15, 0.15, 3.7, mats.aluminum, {
-    position: [0, 2.95, -0.55],
-    rotation: [0, 0, Math.PI / 2],
-    radialSegments: 18,
-  });
-  setPartId(plenum, 'intake-manifold');
-  intakeManifold.add(plenum);
-  for (const x of CYL_X) {
-    const runner = createTubeMesh(
-      [
-        [x, 2.95, -0.55],
-        [x, 2.74, -0.5],
-        [x, 2.52, -0.34],
-        [x, 2.42, -0.22],
-      ],
-      0.085,
-      mats.aluminum,
-      { tubularSegments: 18, radialSegments: 10 },
-    );
-    setPartId(runner, 'intake-manifold');
-    intakeManifold.add(runner);
-  }
-
-  /* ============================ 排気系 ============================ */
-
-  // 排気マニホールド（コレクタ + 4 本のランナー）
-  const exhaustManifold = new THREE.Group();
-  exhaustManifold.name = 'exhaust-manifold';
-  engineGroup.add(exhaustManifold);
-  const collector = createCylinderMesh(0.11, 0.11, 3.15, mats.castIron, {
-    position: [0.225, 2.52, 0.72],
-    rotation: [0, 0, Math.PI / 2],
-    radialSegments: 16,
-  });
-  setPartId(collector, 'exhaust-manifold');
-  exhaustManifold.add(collector);
-  for (const x of CYL_X) {
-    const runner = createTubeMesh(
-      [
-        [x, 2.42, 0.28],
-        [x, 2.46, 0.5],
-        [x, 2.52, 0.72],
-      ],
-      0.075,
-      mats.castIron,
-      { tubularSegments: 14, radialSegments: 10 },
-    );
-    setPartId(runner, 'exhaust-manifold');
-    exhaustManifold.add(runner);
-  }
-
-  // 排気管（コレクタ → マフラ入口）
-  engineGroup.add(
-    createTubeMesh(
-      [
-        [1.78, 2.5, 0.72],
-        [2.05, 1.95, 0.62],
-        [2.2, 1.15, 0.42],
-        [2.45, 0.78, 0.26],
-        [MUFFLER.x0, MUFFLER.y, MUFFLER.z],
-      ],
-      0.105,
-      mats.castIron,
-      { tubularSegments: 40, radialSegments: 12 },
-    ),
-  );
-
-  // マフラ（剖面：半透明シェル + 隔壁 3 枚 + 内部パイプ 2 本）
-  const mufflerGroup = new THREE.Group();
-  mufflerGroup.name = 'muffler';
-  engineGroup.add(mufflerGroup);
-  const baffleMat = stdMat(0x7c8794, { metalness: 0.8, roughness: 0.4, side: THREE.DoubleSide });
-  const mufflerLength = MUFFLER.x1 - MUFFLER.x0;
-  const mufflerCenterX = (MUFFLER.x0 + MUFFLER.x1) / 2;
-
-  // 中央の隔壁を先に追加（followPart のアンカーがマフラ中央になる）
-  for (const bx of [3.7, 3.3, 4.1]) {
-    const baffle = new THREE.Mesh(new THREE.RingGeometry(0.085, 0.345, 26), baffleMat);
-    baffle.position.set(bx, MUFFLER.y, MUFFLER.z);
-    baffle.rotation.y = Math.PI / 2;
-    setPartId(baffle, 'muffler');
-    mufflerGroup.add(baffle);
-  }
-  for (const [x0, x1] of [
-    [MUFFLER.x0, 3.55],
-    [3.85, MUFFLER.x1],
-  ]) {
-    const innerPipe = createCylinderMesh(0.07, 0.07, x1 - x0, mats.steel, {
-      position: [(x0 + x1) / 2, MUFFLER.y, MUFFLER.z],
-      rotation: [0, 0, Math.PI / 2],
-      radialSegments: 14,
-    });
-    setPartId(innerPipe, 'muffler');
-    mufflerGroup.add(innerPipe);
-  }
-  // 半透明シェル + 両端の縁
-  mufflerGroup.add(
-    createCylinderMesh(MUFFLER.r, MUFFLER.r, mufflerLength, mats.cutaway, {
-      position: [mufflerCenterX, MUFFLER.y, MUFFLER.z],
-      rotation: [0, 0, Math.PI / 2],
-      radialSegments: 26,
-      openEnded: true,
-    }),
-  );
-  for (const ex of [MUFFLER.x0, MUFFLER.x1]) {
-    const rim = createTorusMesh(MUFFLER.r, 0.03, mats.steelDark, {
-      position: [ex, MUFFLER.y, MUFFLER.z],
-      rotation: [0, Math.PI / 2, 0],
-      radialSegments: 8,
-      tubularSegments: 24,
-    });
-    setPartId(rim, 'muffler');
-    mufflerGroup.add(rim);
-  }
-  // マフラ受け（床置き）
-  for (const cx of [3.15, 4.25]) {
-    engineGroup.add(
-      createBoxMesh([0.14, 0.3, 0.56], mats.darkMetal, { position: [cx, 0.15, MUFFLER.z] }),
-    );
-  }
-
-  // テールパイプ
-  const tailCurve = createCurve([
-    [MUFFLER.x1, MUFFLER.y, MUFFLER.z],
-    [5.05, 0.62, 0.36],
-    [5.55, 0.58, 0.62],
-    [5.95, 0.55, 0.84],
-  ]);
-  engineGroup.add(
-    createTubeMesh(tailCurve, 0.085, mats.castIron, { tubularSegments: 26, radialSegments: 12 }),
-  );
-  // 排気ガス出口（ホットスポットのアンカー）
-  const exhaustTip = createTorusMesh(0.1, 0.022, mats.chrome, {
-    position: [5.95, 0.55, 0.84],
-    radialSegments: 8,
-    tubularSegments: 20,
-  });
-  orientRing(exhaustTip, new THREE.Vector3(0.42, -0.03, 0.24));
-  setPartId(exhaustTip, 'exhaust-gas');
-  engineGroup.add(exhaustTip);
-
-  /* ===================== 日常点検の点検ポイント ===================== */
-
-  // オイル・レベル・ゲージ（デップスティック）
-  const dipstick = new THREE.Group();
-  dipstick.name = 'oil-level-gauge';
-  engineGroup.add(dipstick);
-  const dipHandle = createTorusMesh(0.085, 0.026, crankMarkMat, {
-    position: [-1.98, 2.88, 0.45],
-    rotation: [0.35, -0.45, 0.2],
-    radialSegments: 8,
-    tubularSegments: 20,
-  });
-  setPartId(dipHandle, 'oil-level-gauge');
-  dipstick.add(dipHandle);
-  const dipBlade = createCylinderMesh(0.026, 0.026, 0.95, mats.steel, {
-    position: [-1.84, 2.38, 0.45],
-    rotation: [0, 0, 0.3],
-    radialSegments: 8,
-  });
-  setPartId(dipBlade, 'oil-level-gauge');
-  dipstick.add(dipBlade);
-
-  // リザーブ・タンク（冷却水量の確認）
-  const reserveTank = new THREE.Group();
-  reserveTank.name = 'reserve-tank';
-  reserveTank.position.set(-2.5, 1.11, 0.35);
-  engineGroup.add(reserveTank);
-  const tankGlass = stdMat(0xbfd6e4, {
-    metalness: 0.05,
-    roughness: 0.12,
-    transparent: true,
-    opacity: 0.24,
-    depthWrite: false,
-  });
-  reserveTank.add(createBoxMesh([0.44, 0.56, 0.32], tankGlass, {}));
-  reserveTank.add(createBoxMesh([0.36, 0.3, 0.24], mats.coolant, { position: [0, -0.1, 0] }));
-  reserveTank.add(
-    createCylinderMesh(0.1, 0.1, 0.07, mats.darkMetal, { position: [0, 0.32, 0], radialSegments: 14 }),
-  );
-  // MIN / MAX の目安ライン
-  const markMat = createGlowMaterial(0xe8eef4, 0.5);
-  reserveTank.add(createBoxMesh([0.12, 0.012, 0.01], markMat, { position: [0.08, 0.1, 0.17] }));
-  reserveTank.add(createBoxMesh([0.12, 0.012, 0.01], markMat, { position: [0.08, -0.06, 0.17] }));
-  setPartId(reserveTank, 'reserve-tank');
-
-  // 警告灯（ダッシュボード風の点検パネル）
+  // 警告灯パネルの表示面（フレーム・支柱はモデル側）
   const dashGroup = new THREE.Group();
-  dashGroup.name = 'warning-lamp';
+  dashGroup.name = 'warning-lamp-face';
   dashGroup.position.set(-2.9, 1.95, 1.5);
   dashGroup.rotation.y = 0.45;
-  engineGroup.add(dashGroup);
-  const dashFrame = createBoxMesh([1.24, 0.46, 0.09], mats.darkMetal, {});
-  dashGroup.add(dashFrame);
   const dashHandle = createPanelTexture(512, 160, drawDashCluster);
   if (dashHandle) textures.push(dashHandle.texture);
   const dashFace = new THREE.Mesh(
@@ -859,17 +433,10 @@ export function buildIntakeExhaustScene(ctx: SceneBuildContext): SceneInstance {
   );
   dashFace.position.set(0, 0, 0.048);
   dashGroup.add(dashFace);
-  const dashPost = createCylinderMesh(0.045, 0.045, 1.7, mats.steelDark, {
-    position: [0, -1.15, 0],
-    radialSegments: 8,
-  });
-  dashGroup.add(dashPost);
-  dashGroup.add(createBoxMesh([0.56, 0.06, 0.56], mats.darkMetal, { position: [0, -1.97, 0] }));
-  setPartId(dashFrame, 'warning-lamp');
-  setPartId(dashPost, 'warning-lamp');
+  root.add(dashGroup);
 
   /* ================================================================ */
-  /* 3. 流れの演出（吸気・排気・車庫内の滞留）                         */
+  /* 2. 流れの演出（吸気・排気・車庫内の滞留）                         */
   /* ================================================================ */
 
   // 流れの粒子は「実体の管の中」に置くと見えないので、手前 (+z) に少し浮かせた軌道を使う
@@ -919,7 +486,7 @@ export function buildIntakeExhaustScene(ctx: SceneBuildContext): SceneInstance {
   root.add(effects.group);
 
   /* ================================================================ */
-  /* 4. アニメーション用の状態                                        */
+  /* 3. アニメーション用の状態                                        */
   /* ================================================================ */
 
   let crankAngle = 0;
@@ -1052,6 +619,7 @@ export function buildIntakeExhaustScene(ctx: SceneBuildContext): SceneInstance {
       for (const texture of textures) texture.dispose();
       disposeObject(root);
       disposeMaterials(mats);
+      disposeMaterials(extraMaterials);
     },
   };
 }

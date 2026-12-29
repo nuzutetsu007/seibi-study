@@ -84,3 +84,41 @@ export default scene;               // 必须是 default 导出
 cd <worktree> && pnpm typecheck && pnpm validate:content && pnpm build
 # 浏览器冒烟：pnpm preview --port 5195（Playwright + 本机 Chrome），确认无 console error / 无外部请求
 ```
+
+
+## 9. Sculta GLB 模型（所有迁移场景）
+
+静态/刚体几何统一用 Sculta 建模（`models/scenes/<id>.sculta` → `pnpm build:models` 导出 `src/assets/models/<id>.glb`），场景 `build(ctx)` 改为 async 并用 `loadScultaModel`：
+
+```ts
+import { createMaterials, loadScultaModel, defineScene } from '../../kit';
+
+export default defineScene({
+  id: 'xxx-01',
+  // camera / presets / params / hotspots / steps ...
+  async build(ctx) {
+    const mats = createMaterials();
+    const model = await loadScultaModel('xxx-01', {
+      mats,
+      rootName: 'xxx-01-root',
+      materials: { fluid_custom: customGlowMat }, // 可选：自定义材质名映射
+      bindings: {
+        moving_part: { partId: 'moving-part', pivot: [0, 1, 0] }, // three 坐标
+        liquid: { pivot: [0, 0, 0], noPartId: true },
+      },
+      hotspots: ctx.hotspots, // 自动把同名节点绑定为 partId
+    });
+    const root = model.root;
+    const moving = model.find('moving_part'); // 返回 pivot Group，可直接改 position/rotation/scale
+    // ... 动态效果（createFlow / createGauge / createPlate / HUD）
+    return { root, update(dt, elapsed, params) { /* ... */ }, dispose() { /* ... */ } };
+  },
+});
+```
+
+- 坐标约定：`sculta (x,y,z) = (three.x, -three.z, three.y)`，单位米；不写 `units("mm")`，运行时不做额外缩放/旋转。
+- GLB 几何坐标已烘焙在 root 世界坐标；`bindings` 的 `pivot` 是 three/root 坐标（不填则用包围盒中心），绑定的节点会被包进 pivot Group 供动画使用。
+- `hotspots` 中与 GLB 节点同名（`-` ↔ `_`）的 id 会自动设置 `userData.partId`；`followPart: true` 的 hotspot 必须能找到对应节点，否则加载报错。
+- 材质按 GLB 材质名映射到 `createMaterials()` 的 key；独立可变色/发光的液体等用 `materials` 提供自定义材质。`userData.noPick` 可通过 binding `noPick: true` 设置。
+- 只保留真正的动态效果在 three.js（粒子/flow、CanvasTexture 仪表/说明板、HUD、灯光）；静态件、刚体、管路、弹簧、容器/液体都由 Sculta 构建。
+- 每个迁移场景需满足 strict 水密/0 非流形、三角数 ≤ 30000；`pnpm build:models` / `pnpm validate:models` 校验。

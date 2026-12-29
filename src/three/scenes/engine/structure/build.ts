@@ -1,6 +1,7 @@
 /**
  * engine-02 エンジン本体の構造 — 直列 4 気筒のカットアウェイ / 分解モデル。
- * すべて手続き型ジオメトリ。分解は各グループの基準位置 + 分解ベクトルで補間する。
+ * 静的形状は Sculta モデル（models/scenes/engine-02.sculta）から読み込む。
+ * three.js 側は分解 / 上死点・下死点 / カットアウェイ / 燃焼室ガスのアニメーションのみ。
  */
 import * as THREE from 'three';
 import {
@@ -10,16 +11,8 @@ import {
   PALETTE,
 } from '../../../core/materials';
 import { clamp, pistonOffset, smoothstep } from '../../../core/kinematics';
-import {
-  createBoxMesh,
-  createCylinderMesh,
-  createCurve,
-  createGearMesh,
-  createSpringMesh,
-  createTubeMesh,
-  disposeObject,
-  setPartId,
-} from '../../../core/parts';
+import { disposeObject } from '../../../core/parts';
+import { loadScultaModel } from '../../../kit';
 import type { SceneBuildContext, SceneInstance, SceneParams } from '../../../core/types';
 import { CARD_FONT, createLabelCard, placeHudCard, roundRectPath } from './label';
 import { layoutLabels, type DeclutterLabel, type ScreenRect } from './declutter';
@@ -67,92 +60,6 @@ const EXPLODE_VEC = {
   ringExtra: 0.2,
   pinExtra: 0.1,
 };
-
-interface ExplodeItem {
-  obj: THREE.Object3D;
-  baseX: number;
-  baseY: number;
-  baseZ: number;
-  vx: number;
-  vy: number;
-  vz: number;
-}
-
-interface PistonRig {
-  group: THREE.Group;
-  ringGroup: THREE.Group;
-  pinMesh: THREE.Mesh;
-  x: number;
-  throwRad: number;
-}
-
-interface GasVolume {
-  mesh: THREE.Mesh;
-  x: number;
-}
-
-/** 分解ベクトル付きでグループを登録 */
-function addExplode(
-  items: ExplodeItem[],
-  obj: THREE.Object3D,
-  vec: readonly [number, number, number],
-): void {
-  items.push({
-    obj,
-    baseX: obj.position.x,
-    baseY: obj.position.y,
-    baseZ: obj.position.z,
-    vx: vec[0],
-    vy: vec[1],
-    vz: vec[2],
-  });
-}
-
-/** カム（鼻が +Y、揚程は 0..lift） */
-function createCamLobeGeometry(baseR: number, lift: number, halfDeg: number, depth: number): THREE.ExtrudeGeometry {
-  const pts: THREE.Vector2[] = [];
-  const n = 56;
-  const half = halfDeg * DEG;
-  for (let i = 0; i < n; i++) {
-    const phi = (i / n) * Math.PI * 2 - Math.PI;
-    const a = Math.abs(phi);
-    const bump = a < half ? Math.cos((a / half) * (Math.PI / 2)) : 0;
-    const r = baseR + lift * bump;
-    pts.push(new THREE.Vector2(r * Math.sin(phi), r * Math.cos(phi)));
-  }
-  if (THREE.ShapeUtils.isClockWise(pts)) pts.reverse();
-  const shape = new THREE.Shape(pts);
-  const geo = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false, curveSegments: 1, steps: 1 });
-  geo.translate(0, 0, -depth / 2);
-  geo.rotateY(Math.PI / 2); // 押し出し方向を X 軸（カムシャフト軸）に
-  return geo;
-}
-
-/** クランクウェブ用：反対側の半円おもり */
-function createWebGeometry(radius: number, thick: number): THREE.ExtrudeGeometry {
-  const shape = new THREE.Shape();
-  shape.absarc(0, 0, radius, 115 * DEG, 245 * DEG, false);
-  shape.lineTo(0, 0);
-  shape.closePath();
-  const geo = new THREE.ExtrudeGeometry(shape, { depth: thick, bevelEnabled: false, curveSegments: 14, steps: 1 });
-  geo.translate(0, 0, -thick / 2);
-  geo.rotateY(Math.PI / 2);
-  return geo;
-}
-
-/** クランクウェブ用：ピン側のアーム */
-function createArmGeometry(radius: number, thick: number): THREE.ExtrudeGeometry {
-  const shape = new THREE.Shape();
-  shape.moveTo(-0.08, 0);
-  shape.lineTo(0.08, 0);
-  shape.lineTo(0.06, radius + 0.04);
-  shape.lineTo(-0.06, radius + 0.04);
-  shape.closePath();
-  const geo = new THREE.ExtrudeGeometry(shape, { depth: thick, bevelEnabled: false, steps: 1 });
-  geo.translate(0, 0, -thick / 2);
-  geo.rotateY(Math.PI / 2);
-  return geo;
-}
 
 function drawRatioCard(
   card: ReturnType<typeof createLabelCard>,
@@ -213,14 +120,21 @@ function drawRatioCard(
   });
 }
 
-export function buildStructure(ctx: SceneBuildContext): SceneInstance {
+/** ピストン／コンロッドの取り付け高さ（z=0.62 のクランク中心からの距離で決まる） */
+const PINS_Y = [0, 1, 2, 3].map((i) => CRANK_Y + pistonOffset(THROWS[i], CRANK_R, ROD_L));
+const ROD_MID_Y = [0, 1, 2, 3].map((i) => {
+  const pinYc = CRANK_Y + CRANK_R * Math.cos(THROWS[i]);
+  return (pinYc + PINS_Y[i]) / 2;
+});
+
+export async function buildStructure(ctx: SceneBuildContext): Promise<SceneInstance> {
   const mats = createMaterials();
   const root = new THREE.Group();
   root.name = 'engine-02-root';
   const extraMaterials: THREE.Material[] = [];
 
   /* ------------------------- 标签投影锚点（避让用） ------------------------- */
-  // 先于零件加入 root：引擎的 followPart 取第一个同 partId 对象，因此这些锚点优先于零件组；
+  // 先于零件加入 root：engine 的 followPart 取第一个同 partId 对象，因此这些锚点优先于模型节点；
   // 每帧由 layoutLabels() 在屏幕空间避让后回写位置。
   const LABEL_BASES: { id: string; label: string; base: [number, number, number] }[] = [
     { id: 'cylinder-head', label: 'シリンダ・ヘッド', base: [0, 2.56, 0] },
@@ -247,15 +161,9 @@ export function buildStructure(ctx: SceneBuildContext): SceneInstance {
   });
   const labelObstacles: ScreenRect[] = [];
 
-  // オイルを半透明に（このシーン専用）
-  mats.oil.transparent = true;
-  mats.oil.opacity = 0.62;
-  mats.oil.depthWrite = false;
-
-  const explodeItems: ExplodeItem[] = [];
-
-  /* ------------------------------ シリンダ・ブロック ------------------------------ */
-  const blockMat = new THREE.MeshStandardMaterial({
+  /* ------------------------- 半透明 / ガス用の専用材質 ------------------------- */
+  // カットアウェイ切替のため、ブロック外殻とヘッド外殻は専用材質（透明↔不透明を交代）
+  const blockCutMat = new THREE.MeshStandardMaterial({
     color: PALETTE.castIron,
     metalness: 0.5,
     roughness: 0.78,
@@ -264,53 +172,7 @@ export function buildStructure(ctx: SceneBuildContext): SceneInstance {
     depthWrite: false,
     side: THREE.DoubleSide,
   });
-  extraMaterials.push(blockMat);
-
-  const blockGroup = new THREE.Group();
-  blockGroup.position.set(0, (BLOCK_BOTTOM + BLOCK_TOP) / 2, 0);
-  const blockShell = createBoxMesh([4.16, BLOCK_TOP - BLOCK_BOTTOM, 1.84], blockMat);
-  blockGroup.add(blockShell);
-  // 補強リブ（背面と両端）
-  for (const rx of [-1.0, 0, 1.0]) {
-    blockGroup.add(
-      createBoxMesh([0.09, 1.48, 0.07], mats.castIron, { position: [rx, 0, -0.95] }),
-    );
-  }
-  for (const sideX of [-2.11, 2.11]) {
-    for (const rz of [-0.55, 0.55]) {
-      blockGroup.add(
-        createBoxMesh([0.07, 1.25, 0.1], mats.castIron, { position: [sideX, 0, rz] }),
-      );
-    }
-  }
-  setPartId(blockGroup, 'cylinder-block');
-  root.add(blockGroup);
-
-  // シリンダ（ボア）：4 本の透明スリーブ
-  const boreMat = new THREE.MeshStandardMaterial({
-    color: PALETTE.glass,
-    metalness: 0.1,
-    roughness: 0.2,
-    transparent: true,
-    opacity: 0.24,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-  });
-  extraMaterials.push(boreMat);
-  const bores: THREE.Mesh[] = [];
-  for (const x of CYL_X) {
-    const bore = createCylinderMesh(BORE_R, BORE_R, BLOCK_TOP - BORE_BOTTOM, boreMat, {
-      position: [x, BORE_CENTER_Y, 0],
-      radialSegments: 24,
-      openEnded: true,
-    });
-    setPartId(bore, 'cylinder');
-    root.add(bore);
-    bores.push(bore);
-  }
-
-  /* ------------------------------ シリンダ・ヘッド + ガスケット ------------------------------ */
-  const headMat = new THREE.MeshStandardMaterial({
+  const headCutMat = new THREE.MeshStandardMaterial({
     color: PALETTE.aluminum,
     metalness: 0.85,
     roughness: 0.3,
@@ -319,400 +181,101 @@ export function buildStructure(ctx: SceneBuildContext): SceneInstance {
     depthWrite: false,
     side: THREE.DoubleSide,
   });
-  extraMaterials.push(headMat);
-
-  const headGroup = new THREE.Group();
-  headGroup.position.set(0, HEAD_CENTER_Y, 0);
-  headGroup.add(createBoxMesh([4.2, HEAD_TOP - HEAD_BOTTOM, 1.9], headMat));
-  const headTopLocal = (HEAD_TOP - HEAD_BOTTOM) / 2;
-  for (const bx of [-1.9, -0.95, 0, 0.95, 1.9]) {
-    for (const bz of [-0.78, 0.78]) {
-      headGroup.add(
-        createCylinderMesh(0.05, 0.05, 0.09, mats.chrome, {
-          position: [bx, headTopLocal + 0.045, bz],
-          radialSegments: 10,
-        }),
-      );
-    }
-  }
-  // スパーク・プラグ（見た目のみ）
-  for (const x of CYL_X) {
-    headGroup.add(
-      createCylinderMesh(0.05, 0.05, 0.18, mats.aluminum, {
-        position: [x, 0.12, 0],
-        radialSegments: 12,
-      }),
-    );
-    headGroup.add(
-      createCylinderMesh(0.035, 0.035, 0.12, mats.chrome, {
-        position: [x, headTopLocal - 0.3, 0],
-        radialSegments: 10,
-      }),
-    );
-  }
-  setPartId(headGroup, 'cylinder-head');
-  root.add(headGroup);
-  addExplode(explodeItems, headGroup, EXPLODE_VEC.head);
-
-  const gasket = createBoxMesh([4.18, 0.055, 1.88], mats.copper, { position: [0, GASKET_Y, 0] });
-  root.add(gasket);
-  addExplode(explodeItems, gasket, EXPLODE_VEC.gasket);
-
-  /* ------------------------------ バルブ + スプリング（8 本） ------------------------------ */
-  const valvetrainGroup = new THREE.Group();
-  for (const x of CYL_X) {
-    for (const isIntake of [true, false]) {
-      const vx = x + (isIntake ? -0.12 : 0.12);
-      const vz = isIntake ? -VALVE_Z : VALVE_Z;
-      const valve = new THREE.Group();
-      valve.position.set(vx, HEAD_BOTTOM, vz);
-      valve.add(
-        createCylinderMesh(0.1, 0.13, 0.07, mats.steelDark, {
-          position: [0, -0.015, 0],
-          radialSegments: 16,
-        }),
-      );
-      valve.add(
-        createCylinderMesh(0.032, 0.032, 0.6, mats.steel, {
-          position: [0, 0.32, 0],
-          radialSegments: 10,
-        }),
-      );
-      valve.add(
-        createCylinderMesh(0.075, 0.075, 0.035, mats.chrome, {
-          position: [0, 0.56, 0],
-          radialSegments: 12,
-        }),
-      );
-      valve.add(
-        createSpringMesh(0.07, 0.24, 5, 0.014, mats.steelDark, {
-          position: [0, 0.42, 0],
-          segmentsPerTurn: 10,
-        }),
-      );
-      valvetrainGroup.add(valve);
-    }
-  }
-  root.add(valvetrainGroup);
-  addExplode(explodeItems, valvetrainGroup, EXPLODE_VEC.valvetrain);
-
-  /* ------------------------------ カムシャフト（2 本） ------------------------------ */
-  const lobeGeo = createCamLobeGeometry(0.09, 0.12, 50, 0.1);
-  const camGroup = new THREE.Group();
-  camGroup.position.set(0, CAM_Y, 0);
-
-  const makeCamshaft = (z: number, isIntake: boolean) => {
-    const shaftGroup = new THREE.Group();
-    shaftGroup.position.set(0, 0, z);
-    shaftGroup.add(
-      createCylinderMesh(0.06, 0.06, 4.24, mats.steel, {
-        position: [-0.06, 0, 0],
-        rotation: [0, 0, Math.PI / 2],
-        radialSegments: 14,
-      }),
-    );
-    for (const x of CYL_X) {
-      const lobe = new THREE.Mesh(lobeGeo, mats.steelDark);
-      lobe.position.x = x + (isIntake ? -0.12 : 0.12);
-      shaftGroup.add(lobe);
-    }
-    // 軸受ジャーナル
-    for (const jx of [-1.93, 0, 1.93]) {
-      shaftGroup.add(
-        createCylinderMesh(0.095, 0.095, 0.12, mats.darkMetal, {
-          position: [jx, 0, 0],
-          rotation: [0, 0, Math.PI / 2],
-          radialSegments: 14,
-        }),
-      );
-    }
-    return shaftGroup;
-  };
-  const intakeCam = makeCamshaft(-VALVE_Z, true);
-  const exhaustCam = makeCamshaft(VALVE_Z, false);
-  camGroup.add(intakeCam, exhaustCam);
-  // タイミング側の連結シャフト
-  camGroup.add(
-    createCylinderMesh(0.05, 0.05, 0.66, mats.steelDark, {
-      position: [SPROCKET_X, 0, 0],
-      rotation: [Math.PI / 2, 0, 0],
-      radialSegments: 12,
-    }),
-  );
-  setPartId(camGroup, 'camshaft');
-  root.add(camGroup);
-  addExplode(explodeItems, camGroup, EXPLODE_VEC.cam);
-
-  /* ------------------------------ クランクシャフト ------------------------------ */
-  const crankGroup = new THREE.Group();
-  crankGroup.position.set(0, CRANK_Y, 0);
-  crankGroup.add(
-    createCylinderMesh(0.1, 0.1, 4.0, mats.steel, {
-      rotation: [0, 0, Math.PI / 2],
-      radialSegments: 16,
-    }),
-  );
-  for (const jx of MAIN_X) {
-    crankGroup.add(
-      createCylinderMesh(0.16, 0.16, 0.16, mats.darkMetal, {
-        position: [jx, 0, 0],
-        rotation: [0, 0, Math.PI / 2],
-        radialSegments: 18,
-      }),
-    );
-  }
-  // タイミング側シャフト延長
-  crankGroup.add(
-    createCylinderMesh(0.07, 0.07, 0.3, mats.steel, {
-      position: [-2.14, 0, 0],
-      rotation: [0, 0, Math.PI / 2],
-      radialSegments: 12,
-    }),
-  );
-  crankGroup.add(
-    createCylinderMesh(0.07, 0.07, 0.24, mats.steel, {
-      position: [2.1, 0, 0],
-      rotation: [0, 0, Math.PI / 2],
-      radialSegments: 12,
-    }),
-  );
-  const webGeo = createWebGeometry(0.42, 0.12);
-  const armGeo = createArmGeometry(CRANK_R, 0.12);
-  for (let i = 0; i < 4; i++) {
-    const throwGroup = new THREE.Group();
-    throwGroup.position.x = CYL_X[i];
-    throwGroup.rotation.x = THROWS[i];
-    throwGroup.add(
-      createCylinderMesh(0.125, 0.125, 0.42, mats.chrome, {
-        position: [0, CRANK_R, 0],
-        rotation: [0, 0, Math.PI / 2],
-        radialSegments: 16,
-      }),
-    );
-    for (const wx of [-0.24, 0.24]) {
-      const arm = new THREE.Mesh(armGeo, mats.steel);
-      arm.position.x = wx;
-      const web = new THREE.Mesh(webGeo, mats.steelDark);
-      web.position.x = wx;
-      throwGroup.add(arm, web);
-    }
-    crankGroup.add(throwGroup);
-  }
-  setPartId(crankGroup, 'crankshaft');
-  root.add(crankGroup);
-  addExplode(explodeItems, crankGroup, EXPLODE_VEC.crank);
-
-  /* ------------------------------ メイン・ベアリング ------------------------------ */
-  const bearingsGroup = new THREE.Group();
-  const bearingHalfGeo = new THREE.TorusGeometry(0.18, 0.05, 8, 14, Math.PI);
-  bearingHalfGeo.rotateZ(Math.PI);
-  bearingHalfGeo.rotateY(Math.PI / 2);
-  for (const jx of MAIN_X) {
-    const cap = new THREE.Mesh(bearingHalfGeo, mats.steelDark);
-    cap.position.set(jx, CRANK_Y, 0);
-    bearingsGroup.add(cap);
-    bearingsGroup.add(
-      createBoxMesh([0.18, 0.2, 0.5], mats.darkMetal, {
-        position: [jx, CRANK_Y - 0.35, 0],
-      }),
-    );
-  }
-  root.add(bearingsGroup);
-  addExplode(explodeItems, bearingsGroup, EXPLODE_VEC.bearings);
-
-  /* ------------------------------ ピストン + リング + ピン ------------------------------ */
-  const pistonRigs: PistonRig[] = [];
-  for (let i = 0; i < 4; i++) {
-    const g = new THREE.Group();
-    const body = createCylinderMesh(PISTON_R, PISTON_R, 0.44, mats.steel, {
-      position: [0, PISTON_BODY_CENTER, 0],
-      radialSegments: 22,
-    });
-    const crown = createCylinderMesh(PISTON_R - 0.012, PISTON_R - 0.012, 0.06, mats.aluminum, {
-      position: [0, PISTON_BODY_CENTER + 0.195, 0],
-      radialSegments: 22,
-    });
-    const pinMesh = createCylinderMesh(0.075, 0.075, 0.58, mats.chrome, {
-      rotation: [0, 0, Math.PI / 2],
-      radialSegments: 12,
-    });
-    g.add(body, crown, pinMesh);
-    setPartId(g, 'piston');
-
-    const ringGroup = new THREE.Group();
-    ringGroup.position.y = 0.24;
-    for (const ry of [-0.065, 0, 0.065]) {
-      const ring = new THREE.Mesh(
-        new THREE.TorusGeometry(PISTON_R + 0.004, 0.02, 6, 22),
-        mats.steelDark,
-      );
-      ring.rotation.x = Math.PI / 2;
-      ring.position.y = ry;
-      ringGroup.add(ring);
-    }
-    setPartId(ringGroup, 'piston-ring');
-    g.add(ringGroup);
-
-    root.add(g);
-    pistonRigs.push({
-      group: g,
-      ringGroup,
-      pinMesh,
-      x: CYL_X[i],
-      throwRad: THROWS[i],
-    });
-  }
-
-  /* ------------------------------ コンロッド ------------------------------ */
-  const rodGroups: THREE.Group[] = [];
-  for (let i = 0; i < 4; i++) {
-    const rod = new THREE.Group();
-    const bigEndGeo = new THREE.TorusGeometry(0.135, 0.055, 8, 20);
-    bigEndGeo.rotateY(Math.PI / 2);
-    const bigEnd = new THREE.Mesh(bigEndGeo, mats.steelDark);
-    bigEnd.position.y = -ROD_L / 2;
-    const smallEndGeo = new THREE.TorusGeometry(0.095, 0.045, 8, 18);
-    smallEndGeo.rotateY(Math.PI / 2);
-    const smallEnd = new THREE.Mesh(smallEndGeo, mats.steelDark);
-    smallEnd.position.y = ROD_L / 2;
-    rod.add(bigEnd, smallEnd);
-    rod.add(createBoxMesh([0.11, ROD_L - 0.38, 0.13], mats.steel));
-    rod.add(createBoxMesh([0.055, ROD_L - 0.56, 0.16], mats.steelDark));
-    for (const bx of [-0.1, 0.1]) {
-      rod.add(
-        createCylinderMesh(0.022, 0.022, 0.26, mats.chrome, {
-          position: [bx, -ROD_L / 2, 0],
-          radialSegments: 8,
-        }),
-      );
-    }
-    setPartId(rod, 'conrod');
-    root.add(rod);
-    rodGroups.push(rod);
-  }
-
-  /* ------------------------------ フライホイール ------------------------------ */
-  const flywheelGroup = new THREE.Group();
-  flywheelGroup.position.set(FLYWHEEL_X, CRANK_Y, 0);
-  flywheelGroup.add(
-    createCylinderMesh(0.6, 0.6, 0.13, mats.steelDark, {
-      rotation: [0, 0, Math.PI / 2],
-      radialSegments: 32,
-    }),
-  );
-  flywheelGroup.add(
-    createGearMesh(44, 0.67, 0.05, 0.12, mats.steel, {
-      holeRadius: 0.16,
-      rotation: [0, Math.PI / 2, 0],
-    }),
-  );
-  flywheelGroup.add(
-    createCylinderMesh(0.2, 0.2, 0.2, mats.steel, {
-      rotation: [0, 0, Math.PI / 2],
-      radialSegments: 18,
-    }),
-  );
-  // ボルト（回転が見える）
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * Math.PI * 2;
-    flywheelGroup.add(
-      createCylinderMesh(0.035, 0.035, 0.16, mats.chrome, {
-        position: [0.05, Math.sin(a) * 0.36, Math.cos(a) * 0.36],
-        rotation: [0, 0, Math.PI / 2],
-        radialSegments: 8,
-      }),
-    );
-  }
-  setPartId(flywheelGroup, 'flywheel');
-  root.add(flywheelGroup);
-  addExplode(explodeItems, flywheelGroup, EXPLODE_VEC.flywheel);
-
-  /* ------------------------------ タイミングチェーン ------------------------------ */
-  const timingGroup = new THREE.Group();
-  timingGroup.position.set(SPROCKET_X, 1.45, 0);
-  // ローカル座標：クランクスプロケット中心 y = CRANK_Y - 1.45 = -0.83、
-  // カムスプロケット中心 y = CAM_Y - 1.45 = 1.56
-  const crankSprocketY = CRANK_Y - 1.45;
-  const camSprocketY = CAM_Y - 1.45;
-  const r1 = 0.2;
-  const r2 = 0.35;
-  const chainPts: [number, number, number][] = [];
-  for (let a = -15; a <= 195; a += 15) {
-    const rad = a * DEG;
-    chainPts.push([0, camSprocketY + Math.sin(rad) * r2, Math.cos(rad) * r2]);
-  }
-  chainPts.push([0, 0.95, -0.332], [0, 0.15, -0.3], [0, -0.52, -0.25]);
-  for (let a = 200; a <= 340; a += 20) {
-    const rad = a * DEG;
-    chainPts.push([0, crankSprocketY + Math.sin(rad) * r1, Math.cos(rad) * r1]);
-  }
-  chainPts.push([0, -0.52, 0.25], [0, 0.15, 0.3], [0, 0.95, 0.332]);
-  const chainCurve = createCurve(chainPts, true, 0.32);
-  const chainMesh = createTubeMesh(chainCurve, 0.032, mats.darkMetal, {
-    closed: true,
-    tubularSegments: 72,
-    radialSegments: 6,
+  const gasMat = new THREE.MeshStandardMaterial({
+    color: 0x4fb3e8,
+    metalness: 0,
+    roughness: 0.5,
+    transparent: true,
+    opacity: 0.3,
+    depthWrite: false,
+    side: THREE.DoubleSide,
   });
-  timingGroup.add(chainMesh);
-  timingGroup.add(
-    createGearMesh(14, 0.21, 0.035, 0.08, mats.steelDark, {
-      holeRadius: 0.06,
-      position: [0, crankSprocketY, 0],
-      rotation: [0, Math.PI / 2, 0],
-    }),
-  );
-  timingGroup.add(
-    createGearMesh(24, 0.36, 0.04, 0.08, mats.steel, {
-      holeRadius: 0.08,
-      position: [0, camSprocketY, 0],
-      rotation: [0, Math.PI / 2, 0],
-    }),
-  );
-  setPartId(timingGroup, 'timing-chain');
-  root.add(timingGroup);
-  addExplode(explodeItems, timingGroup, EXPLODE_VEC.timing);
+  extraMaterials.push(blockCutMat, headCutMat, gasMat);
 
-  /* ------------------------------ オイル・パン ------------------------------ */
-  const panGroup = new THREE.Group();
-  panGroup.position.set(0, 0.22, 0);
-  panGroup.add(createBoxMesh([4.02, 0.08, 1.86], mats.steelDark, { position: [0, -0.14, 0] }));
-  panGroup.add(createBoxMesh([4.02, 0.3, 0.07], mats.steelDark, { position: [0, 0.05, 0.915] }));
-  panGroup.add(createBoxMesh([4.02, 0.3, 0.07], mats.steelDark, { position: [0, 0.05, -0.915] }));
-  panGroup.add(createBoxMesh([0.07, 0.3, 1.83], mats.steelDark, { position: [-1.975, 0.05, 0] }));
-  panGroup.add(createBoxMesh([0.07, 0.3, 1.83], mats.steelDark, { position: [1.975, 0.05, 0] }));
-  panGroup.add(createBoxMesh([3.86, 0.045, 1.7], mats.oil, { position: [0, 0.04, 0] }));
-  panGroup.add(
-    createCylinderMesh(0.07, 0.07, 0.1, mats.steel, {
-      position: [1.45, -0.2, 0],
-      radialSegments: 10,
-    }),
-  );
-  setPartId(panGroup, 'oil-pan');
-  root.add(panGroup);
-  addExplode(explodeItems, panGroup, EXPLODE_VEC.pan);
+  // オイルを半透明に（このシーン専用）
+  mats.oil.transparent = true;
+  mats.oil.opacity = 0.62;
+  mats.oil.depthWrite = false;
 
-  /* ------------------------------ 燃焼室ガス（容積の可視化） ------------------------------ */
-  const gases: GasVolume[] = [];
-  for (const x of CYL_X) {
-    const gasMat = new THREE.MeshStandardMaterial({
-      color: 0x4fb3e8,
-      metalness: 0,
-      roughness: 0.5,
-      transparent: true,
-      opacity: 0.3,
-      depthWrite: false,
-      side: THREE.DoubleSide,
+  /* ------------------------------ Sculta モデル ------------------------------ */
+  const model = await loadScultaModel('engine-02', {
+    mats,
+    rootName: 'engine-02-model',
+    materials: { block_shell: blockCutMat, head_shell: headCutMat, gas_volume: gasMat },
+    bindings: {
+      cylinder_block: 'cylinder-block',
+      cylinder: 'cylinder',
+      cylinder_head: { partId: 'cylinder-head', pivot: [0, HEAD_CENTER_Y, 0] },
+      gasket: { pivot: [0, GASKET_Y, 0], noPartId: true },
+      valvetrain: { pivot: [0, 0, 0], noPartId: true },
+      camshaft: { partId: 'camshaft', pivot: [0, CAM_Y, 0] },
+      intake_camshaft: { pivot: [0, CAM_Y, -VALVE_Z], noPartId: true },
+      exhaust_camshaft: { pivot: [0, CAM_Y, VALVE_Z], noPartId: true },
+      crankshaft: { partId: 'crankshaft', pivot: [0, CRANK_Y, 0] },
+      bearings: { pivot: [0, 0, 0], noPartId: true },
+      flywheel: { partId: 'flywheel', pivot: [FLYWHEEL_X, CRANK_Y, 0] },
+      timing_chain: { partId: 'timing-chain', pivot: [SPROCKET_X, 1.45, 0] },
+      oil_pan: { partId: 'oil-pan', pivot: [0, 0.22, 0] },
+      piston_0: { partId: 'piston', pivot: [CYL_X[0], PINS_Y[0], 0] },
+      piston_1: { partId: 'piston', pivot: [CYL_X[1], PINS_Y[1], 0] },
+      piston_2: { partId: 'piston', pivot: [CYL_X[2], PINS_Y[2], 0] },
+      piston_3: { partId: 'piston', pivot: [CYL_X[3], PINS_Y[3], 0] },
+      piston_pin_0: { partId: 'piston', pivot: [CYL_X[0], PINS_Y[0], 0] },
+      piston_pin_1: { partId: 'piston', pivot: [CYL_X[1], PINS_Y[1], 0] },
+      piston_pin_2: { partId: 'piston', pivot: [CYL_X[2], PINS_Y[2], 0] },
+      piston_pin_3: { partId: 'piston', pivot: [CYL_X[3], PINS_Y[3], 0] },
+      piston_ring_0: { partId: 'piston-ring', pivot: [CYL_X[0], PINS_Y[0] + 0.24, 0] },
+      piston_ring_1: { partId: 'piston-ring', pivot: [CYL_X[1], PINS_Y[1] + 0.24, 0] },
+      piston_ring_2: { partId: 'piston-ring', pivot: [CYL_X[2], PINS_Y[2] + 0.24, 0] },
+      piston_ring_3: { partId: 'piston-ring', pivot: [CYL_X[3], PINS_Y[3] + 0.24, 0] },
+      rod_0: { partId: 'conrod', pivot: [CYL_X[0], ROD_MID_Y[0], 0] },
+      rod_1: { partId: 'conrod', pivot: [CYL_X[1], ROD_MID_Y[1], 0] },
+      rod_2: { partId: 'conrod', pivot: [CYL_X[2], ROD_MID_Y[2], 0] },
+      rod_3: { partId: 'conrod', pivot: [CYL_X[3], ROD_MID_Y[3], 0] },
+      gas_0: { partId: 'combustion-chamber', pivot: [CYL_X[0], 2.0, 0], noPick: true },
+      gas_1: { partId: 'combustion-chamber', pivot: [CYL_X[1], 2.0, 0], noPick: true },
+      gas_2: { partId: 'combustion-chamber', pivot: [CYL_X[2], 2.0, 0], noPick: true },
+      gas_3: { partId: 'combustion-chamber', pivot: [CYL_X[3], 2.0, 0], noPick: true },
+    },
+    // 「圧縮比」は幾何を持たないラベル専用ホットスポット（アンカーのみ）
+    hotspots: ctx.hotspots?.filter((h) => h.id !== 'compression-ratio'),
+  });
+  root.add(model.root);
+
+  /** 指定材質のメッシュを集める（カットアウェイ切替で材質を差し替えるため） */
+  const meshesWithMaterial = (mat: THREE.Material): THREE.Mesh[] => {
+    const out: THREE.Mesh[] = [];
+    model.root.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (mesh.isMesh && mesh.material === mat) out.push(mesh);
     });
-    extraMaterials.push(gasMat);
-    const mesh = createCylinderMesh(BORE_R - 0.02, BORE_R - 0.02, 1, gasMat, {
-      position: [x, 2.0, 0],
-      radialSegments: 20,
-    });
-    mesh.userData.noPick = true;
-    setPartId(mesh, 'combustion-chamber');
-    root.add(mesh);
-    gases.push({ mesh, x });
-  }
+    return out;
+  };
+  const blockShellMeshes = meshesWithMaterial(blockCutMat);
+  const headShellMeshes = meshesWithMaterial(headCutMat);
+
+  const headGroup = model.find('cylinder_head');
+  const gasketGroup = model.find('gasket');
+  const valvetrainGroup = model.find('valvetrain');
+  const camGroup = model.find('camshaft');
+  const intakeCam = model.find('intake_camshaft');
+  const exhaustCam = model.find('exhaust_camshaft');
+  const crankGroup = model.find('crankshaft');
+  const bearingsGroup = model.find('bearings');
+  const flywheelGroup = model.find('flywheel');
+  const timingGroup = model.find('timing_chain');
+  const panGroup = model.find('oil_pan');
+  const boreGroup = model.find('cylinder');
+
+  const pistonRigs = [0, 1, 2, 3].map((i) => ({
+    body: model.find(`piston_${i}`),
+    ring: model.find(`piston_ring_${i}`),
+    pin: model.find(`piston_pin_${i}`),
+    rod: model.find(`rod_${i}`),
+    gas: model.find(`gas_${i}`),
+    x: CYL_X[i] as number,
+    throwRad: THROWS[i] as number,
+  }));
 
   /* ------------------------------ 状態牌（カメラ固定 HUD） ------------------------------ */
   const card = createLabelCard(680, 300, 1, 1);
@@ -729,18 +292,8 @@ export function buildStructure(ctx: SceneBuildContext): SceneInstance {
   function applyCutaway(cutaway: boolean): void {
     if (shellCutaway === cutaway) return;
     shellCutaway = cutaway;
-    const setShell = (shell: THREE.Mesh, alpha: number) => {
-      forEachMaterial(shell, (mat) => {
-        const std = mat as THREE.MeshStandardMaterial;
-        std.transparent = cutaway;
-        std.opacity = cutaway ? alpha : 1;
-        std.depthWrite = !cutaway;
-        std.side = cutaway ? THREE.DoubleSide : THREE.FrontSide;
-        std.needsUpdate = true;
-      });
-    };
-    setShell(blockShell, 0.16);
-    setShell(headGroup.children[0] as THREE.Mesh, 0.2);
+    for (const mesh of blockShellMeshes) mesh.material = cutaway ? blockCutMat : mats.castIron;
+    for (const mesh of headShellMeshes) mesh.material = cutaway ? headCutMat : mats.aluminum;
   }
 
   function update(_dt: number, _elapsed: number, params: SceneParams): void {
@@ -753,16 +306,18 @@ export function buildStructure(ctx: SceneBuildContext): SceneInstance {
       lastCutaway = cutaway;
       applyCutaway(cutaway);
     }
-    for (const b of bores) b.visible = cutaway;
+    boreGroup.visible = cutaway;
 
     // 分解（基準位置 + 分解ベクトル）
-    for (const item of explodeItems) {
-      item.obj.position.set(
-        item.baseX + item.vx * et,
-        item.baseY + item.vy * et,
-        item.baseZ + item.vz * et,
-      );
-    }
+    headGroup.position.set(0, HEAD_CENTER_Y + EXPLODE_VEC.head[1] * et, 0);
+    gasketGroup.position.set(0, GASKET_Y + EXPLODE_VEC.gasket[1] * et, 0);
+    valvetrainGroup.position.set(0, EXPLODE_VEC.valvetrain[1] * et, 0);
+    camGroup.position.set(0, CAM_Y + EXPLODE_VEC.cam[1] * et, 0);
+    flywheelGroup.position.set(FLYWHEEL_X + EXPLODE_VEC.flywheel[0] * et, CRANK_Y, 0);
+    timingGroup.position.set(SPROCKET_X + EXPLODE_VEC.timing[0] * et, 1.45, 0);
+    panGroup.position.set(0, 0.22 + EXPLODE_VEC.pan[1] * et, 0);
+    bearingsGroup.position.set(0, EXPLODE_VEC.bearings[1] * et, 0);
+    crankGroup.position.set(0, CRANK_Y + EXPLODE_VEC.crank[1] * et, 0);
 
     // 上死点 / 下死点（kinematics）
     const rad = deadCenter === 'bdc' ? Math.PI : 0;
@@ -779,34 +334,37 @@ export function buildStructure(ctx: SceneBuildContext): SceneInstance {
       const pinY = CRANK_Y + pistonOffset(theta, CRANK_R, ROD_L);
 
       // ピストン（+ 分解で上へ）
-      rig.group.position.set(rig.x, pinY + EXPLODE_VEC.piston * et, 0);
-      rig.ringGroup.position.y = 0.24 + EXPLODE_VEC.ringExtra * et;
-      rig.pinMesh.position.y = EXPLODE_VEC.pinExtra * et;
+      rig.body.position.set(rig.x, pinY + EXPLODE_VEC.piston * et, 0);
+      rig.ring.position.set(rig.x, pinY + EXPLODE_VEC.piston * et + 0.24 + EXPLODE_VEC.ringExtra * et, 0);
+      rig.pin.position.set(rig.x, pinY + EXPLODE_VEC.piston * et + EXPLODE_VEC.pinExtra * et, 0);
 
       // コンロッド：クランクピンとピストンピンを結ぶ（+ 分解でピストンと一緒に上へ）
       const dy = pinY - pinYc;
       const dz = -pinZc;
-      const rod = rodGroups[i];
-      rod.position.set(rig.x, (pinYc + pinY) / 2 + EXPLODE_VEC.rod * et, pinZc / 2);
-      rod.rotation.x = Math.atan2(dz, dy);
+      rig.rod.position.set(rig.x, (pinYc + pinY) / 2 + EXPLODE_VEC.rod * et, pinZc / 2);
+      rig.rod.rotation.x = Math.atan2(dz, dy);
 
       // 燃焼室容積（ガス）: ピストン頂部からヘッド底面まで
-      const gas = gases[i];
+      const gas = rig.gas;
       const crownTop = pinY + CROWN_TOP_OFFSET;
       const headBottom = HEAD_BOTTOM + EXPLODE_VEC.head[1] * et;
       const pistonCrown = crownTop + EXPLODE_VEC.piston * et;
       const gap = Math.max(0.04, headBottom - pistonCrown);
-      gas.mesh.scale.y = gap;
-      gas.mesh.position.set(gas.x, (pistonCrown + headBottom) / 2, 0);
+      gas.scale.y = gap;
+      gas.position.set(rig.x, (pistonCrown + headBottom) / 2, 0);
       const compact = clamp(1 - (gap - TDC_GAP) / Math.max(0.001, BDC_GAP - TDC_GAP), 0, 1);
       tmpColor.lerpColors(coolColor, hotColor, Math.pow(compact, 1.25));
       const gasOpacity = 0.2 + 0.34 * compact;
-      forEachMaterial(gas.mesh, (mat) => {
-        const std = mat as THREE.MeshStandardMaterial;
-        std.color.copy(tmpColor);
-        std.opacity = gasOpacity;
+      gas.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        forEachMaterial(mesh, (mat) => {
+          const std = mat as THREE.MeshStandardMaterial;
+          std.color.copy(tmpColor);
+          std.opacity = gasOpacity;
+        });
       });
-      gas.mesh.visible = cutaway;
+      gas.visible = cutaway;
     }
 
     // 状態牌（deadCenter が変わった時だけ再描画）

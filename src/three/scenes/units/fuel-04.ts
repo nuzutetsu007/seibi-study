@@ -6,35 +6,24 @@
  *  排気：エキゾーストマニホルド → タービン（同軸）→ 排気管 → 三元触媒 → DPF → テールパイプ
  *  EGR は排気の一部を吸気系へ戻して燃焼温度を下げ、NOx の発生を抑える。
  */
-import * as THREE from 'three';
 import {
-  createBoxMesh,
-  createCylinderMesh,
+  PALETTE,
+  createFlow,
   createGauge,
   createMaterials,
   createPlate,
-  createPlatform,
-  createTorusMesh,
   defineScene,
   disposeMaterials,
   disposeObject,
+  lerp,
+  loadScultaModel,
   setPartId,
   type FlowHandle,
   type SceneDefinition,
   type SceneInstance,
   type SceneParams,
 } from '../../kit';
-import {
-  bool,
-  clamp,
-  clamp01,
-  createBladeWheel,
-  createEngineBlock,
-  createPipeRun,
-  createValve,
-  num,
-  type ValveHandle,
-} from './fuel-b';
+import { bool, clamp, clamp01, createFlash, num } from './fuel-b';
 
 const INTAKE_COLOR = 0x8ad8ff; // 吸気（青系）
 const EXHAUST_COLOR = 0xff8a4d; // 排気（暖色）
@@ -202,534 +191,249 @@ const scene: SceneDefinition = defineScene({
     },
   ],
 
-  build(): SceneInstance {
+  async build(ctx): Promise<SceneInstance> {
     const mats = createMaterials();
-    const root = new THREE.Group();
-    root.name = 'fuel-04-root';
 
-    root.add(createPlatform({ width: 7.2, depth: 3.8 }));
+    /* ---------------- Sculta モデル：吸気系 / ターボ / エンジン / 排気 / EGR ---------------- */
+    const model = await loadScultaModel('fuel-04', {
+      mats,
+      rootName: 'fuel-04-root',
+      bindings: {
+        comp_wheel: { partId: 'f04-turbo', pivot: [-1.17, 1.05, -0.75] },
+        turb_wheel: { partId: 'f04-turbo', pivot: [-0.63, 1.05, -0.75] },
+        crank_pulley: { partId: 'f04-engine', pivot: [0.59, 0.321, -0.35] },
+        piston_0: { partId: 'f04-engine', pivot: [1.03, 0.61, -0.35] },
+        piston_1: { partId: 'f04-engine', pivot: [1.55, 0.61, -0.35] },
+        piston_2: { partId: 'f04-engine', pivot: [2.07, 0.61, -0.35] },
+        iv0: { partId: 'f04-engine', pivot: [1.03, 0.92, -0.27] },
+        ev0: { partId: 'f04-engine', pivot: [1.03, 0.92, -0.43] },
+        iv1: { partId: 'f04-engine', pivot: [1.55, 0.92, -0.27] },
+        ev1: { partId: 'f04-engine', pivot: [1.55, 0.92, -0.43] },
+        iv2: { partId: 'f04-engine', pivot: [2.07, 0.92, -0.27] },
+        ev2: { partId: 'f04-engine', pivot: [2.07, 0.92, -0.43] },
+      },
+      hotspots: ctx.hotspots,
+    });
+    const root = model.root;
 
+    const compWheel = model.find('comp_wheel');
+    const turbineWheel = model.find('turb_wheel');
+    const crankPulley = model.find('crank_pulley');
+    const pistons = [model.find('piston_0'), model.find('piston_1'), model.find('piston_2')];
+    const intakeValves = [model.find('iv0'), model.find('iv1'), model.find('iv2')];
+    const exhaustValves = [model.find('ev0'), model.find('ev1'), model.find('ev2')];
+    const CYL_X = [1.03, 1.55, 2.07];
+
+    /* ---------------- 燃焼フレーム（動的発光 → three.js） ---------------- */
+    const flames = CYL_X.map((x, i) => {
+      const flame = createFlash({
+        color: PALETTE.hot,
+        radius: 0.2 * 0.62,
+        intensity: 1.25,
+        opacity: 0.9,
+        name: `f04-flame-${i}`,
+      });
+      flame.mesh.position.set(x, 1.06, -0.35);
+      root.add(flame.mesh);
+      return flame;
+    });
+
+    /* ---------------- 吸気 / 排気 / 浄化後の流れ粒子 ---------------- */
     const intakeFlows: FlowHandle[] = [];
     const exhaustFlows: FlowHandle[] = [];
     const cleanFlows: FlowHandle[] = [];
+    const addFlow = (
+      paths: [number, number, number][][],
+      color: number,
+      count: number,
+      size: number,
+      partId: string,
+      bucket: FlowHandle[],
+    ): FlowHandle => {
+      const flow = createFlow({ paths, color, count, size, speed: 0.4 });
+      setPartId(flow.group, partId);
+      root.add(flow.group);
+      bucket.push(flow);
+      return flow;
+    };
 
-    /* ---------------- エア・クリーナ ---------------- */
-    const airCleaner = new THREE.Group();
-    airCleaner.name = 'f04-air-cleaner';
-    airCleaner.position.set(-2.7, 0, -0.45);
-    airCleaner.add(
-      createCylinderMesh(0.27, 0.3, 0.2, mats.steelDark, {
-        radialSegments: 16,
-        position: [0, 0.1, 0],
-        name: 'cleaner-pedestal',
-      }),
+    addFlow(
+      [
+        [
+          [-3.08, 0.48, -0.45],
+          [-2.75, 0.9, -0.52],
+          [-2.0, 1.12, -0.7],
+          [-1.25, 1.07, -0.75],
+        ],
+      ],
+      INTAKE_COLOR,
+      10,
+      0.06,
+      'f04-air-cleaner',
+      intakeFlows,
     );
-    airCleaner.add(
-      createCylinderMesh(0.25, 0.25, 0.5, mats.glass, {
-        radialSegments: 18,
-        position: [0, 0.47, 0],
-        name: 'cleaner-shell',
-      }),
+    addFlow(
+      [
+        [
+          [-1.17, 1.28, -0.75],
+          [-1.28, 1.46, -0.35],
+          [-1.42, 1.42, 0.25],
+          [-1.42, 1.32, 0.6],
+        ],
+      ],
+      INTAKE_COLOR,
+      8,
+      0.055,
+      'f04-turbo',
+      intakeFlows,
     );
-    airCleaner.add(
-      createCylinderMesh(0.2, 0.2, 0.42, mats.aluminum, {
-        radialSegments: 12,
-        position: [0, 0.47, 0],
-        name: 'cleaner-element',
-      }),
+    addFlow(
+      [
+        [
+          [-0.38, 1.3, 0.62],
+          [-0.1, 1.32, 0.35],
+          [0.42, 1.22, 0.05],
+          [0.72, 1.1, -0.1],
+        ],
+      ],
+      INTAKE_COLOR,
+      8,
+      0.055,
+      'f04-intercooler',
+      intakeFlows,
     );
-    airCleaner.add(
-      createCylinderMesh(0.27, 0.27, 0.07, mats.steelDark, {
-        radialSegments: 18,
-        position: [0, 0.75, 0],
-        name: 'cleaner-cap',
-      }),
+    addFlow(
+      [
+        [
+          [0.72, 1.08, -0.12],
+          [1.05, 1.06, -0.07],
+          [1.55, 1.05, -0.06],
+          [2.05, 1.06, -0.07],
+          [2.35, 1.08, -0.12],
+        ],
+      ],
+      INTAKE_COLOR,
+      10,
+      0.06,
+      'f04-engine',
+      intakeFlows,
     );
-    airCleaner.add(
-      createCylinderMesh(0.055, 0.055, 0.07, mats.copper, {
-        radialSegments: 10,
-        position: [0, 0.82, 0],
-        name: 'cleaner-nut',
-      }),
-    );
-    airCleaner.add(
-      createCylinderMesh(0.1, 0.1, 0.16, mats.steelDark, {
-        radialSegments: 14,
-        rotation: [0, 0, Math.PI / 2],
-        position: [-0.32, 0.47, 0],
-        name: 'cleaner-horn',
-      }),
-    );
-    setPartId(airCleaner, 'f04-air-cleaner');
-    root.add(airCleaner);
-
-    /* ---------------- ターボチャージャ（コンプレッサ＋タービン同軸） ---------------- */
-    const turbo = new THREE.Group();
-    turbo.name = 'f04-turbo';
-    turbo.position.set(-0.9, 1.05, -0.75);
-    turbo.add(
-      createCylinderMesh(0.028, 0.028, 0.76, mats.chrome, {
-        radialSegments: 10,
-        rotation: [0, 0, Math.PI / 2],
-        name: 'turbo-shaft',
-      }),
-    );
-    turbo.add(
-      createCylinderMesh(0.25, 0.25, 0.3, mats.glass, {
-        radialSegments: 18,
-        openEnded: true,
-        rotation: [0, 0, Math.PI / 2],
-        position: [-0.27, 0, 0],
-        name: 'compressor-housing',
-      }),
-    );
-    turbo.add(
-      createCylinderMesh(0.25, 0.25, 0.3, mats.cutaway, {
-        radialSegments: 18,
-        openEnded: true,
-        rotation: [0, 0, Math.PI / 2],
-        position: [0.27, 0, 0],
-        name: 'turbine-housing',
-      }),
-    );
-    turbo.add(
-      createCylinderMesh(0.25, 0.25, 0.02, mats.steelDark, {
-        radialSegments: 18,
-        rotation: [0, 0, Math.PI / 2],
-        position: [-0.1, 0, 0],
-        name: 'compressor-plate',
-      }),
-    );
-    turbo.add(
-      createCylinderMesh(0.25, 0.25, 0.02, mats.steelDark, {
-        radialSegments: 18,
-        rotation: [0, 0, Math.PI / 2],
-        position: [0.1, 0, 0],
-        name: 'turbine-plate',
-      }),
-    );
-    turbo.add(
-      createBoxMesh([0.24, 0.32, 0.34], mats.steelDark, { position: [0, 0, 0], name: 'center-housing' }),
-    );
-    turbo.add(
-      createBoxMesh([0.16, 0.12, 0.16], mats.copper, { position: [0.3, 0.26, 0], name: 'wastegate' }),
-    );
-    const compWheel = createBladeWheel({
-      radius: 0.19,
-      blades: 9,
-      depth: 0.09,
-      material: mats.aluminum,
-      hubMaterial: mats.steelDark,
-      name: 'compressor-wheel',
-    });
-    compWheel.position.set(-0.27, 0, 0);
-    compWheel.rotation.set(0, Math.PI / 2, 0);
-    turbo.add(compWheel);
-    const turbineWheel = createBladeWheel({
-      radius: 0.21,
-      blades: 11,
-      depth: 0.1,
-      material: mats.steel,
-      hubMaterial: mats.steelDark,
-      name: 'turbine-wheel',
-    });
-    turbineWheel.position.set(0.27, 0, 0);
-    turbineWheel.rotation.set(0, Math.PI / 2, 0);
-    turbo.add(turbineWheel);
-    setPartId(turbo, 'f04-turbo');
-    root.add(turbo);
-
-    /* ---------------- インタークーラ ---------------- */
-    const intercooler = new THREE.Group();
-    intercooler.name = 'f04-intercooler';
-    intercooler.position.set(-0.9, 0.95, 0.62);
-    intercooler.add(
-      createBoxMesh([0.86, 0.52, 0.14], mats.aluminum, { position: [0, 0.05, 0], name: 'ic-core' }),
-    );
-    for (let i = 0; i < 5; i += 1) {
-      intercooler.add(
-        createBoxMesh([0.84, 0.02, 0.17], mats.steelDark, {
-          position: [0, -0.15 + i * 0.1, 0],
-          name: `ic-fin-${i}`,
-        }),
+    for (let i = 0; i < CYL_X.length; i += 1) {
+      const x = CYL_X[i];
+      addFlow(
+        [
+          [
+            [x, 1.04, -0.09],
+            [x, 1.01, -0.18],
+            [x, 0.99, -0.26],
+          ],
+        ],
+        INTAKE_COLOR,
+        5,
+        0.05,
+        'f04-engine',
+        intakeFlows,
       );
     }
-    intercooler.add(
-      createCylinderMesh(0.095, 0.095, 0.62, mats.steelDark, {
-        radialSegments: 14,
-        position: [-0.52, 0.08, 0],
-        name: 'ic-tank-l',
-      }),
-    );
-    intercooler.add(
-      createCylinderMesh(0.095, 0.095, 0.62, mats.steelDark, {
-        radialSegments: 14,
-        position: [0.52, 0.08, 0],
-        name: 'ic-tank-r',
-      }),
-    );
-    intercooler.add(
-      createBoxMesh([0.07, 0.66, 0.07], mats.steelDark, { position: [-0.42, -0.59, 0], name: 'ic-leg-l' }),
-    );
-    intercooler.add(
-      createBoxMesh([0.07, 0.66, 0.07], mats.steelDark, { position: [0.42, -0.59, 0], name: 'ic-leg-r' }),
-    );
-    setPartId(intercooler, 'f04-intercooler');
-    root.add(intercooler);
 
-    /* ---------------- エンジン（3 気筒・気門つき） ---------------- */
-    const block = createEngineBlock(mats, {
-      cylinders: 3,
-      bore: 0.2,
-      height: 0.5,
-      stroke: 0.16,
-      spacing: 0.52,
-      crankcaseHeight: 0.22,
-      name: 'f04-engine',
-    });
-    block.group.position.set(1.55, 0.2, -0.35);
-    root.add(block.group);
-    const engineStand = createBoxMesh([1.72, 0.2, 0.52], mats.steelDark, {
-      position: [1.55, 0.1, -0.35],
-      name: 'f04-engine-stand',
-    });
-    setPartId(engineStand, 'f04-engine');
-    root.add(engineStand);
-    setPartId(block.crankcase, 'f04-engine');
-    if (block.crank) setPartId(block.crank, 'f04-engine');
-
-    const intakeValves: ValveHandle[] = [];
-    const exhaustValves: ValveHandle[] = [];
-    for (let i = 0; i < block.cylinders.length; i += 1) {
-      const x = block.cylinderX(i);
-      setPartId(block.cylinders[i].parts, 'f04-engine');
-      const iv = createValve(mats, { length: 0.2, headRadius: 0.06, maxLift: 0.05 });
-      iv.group.position.set(x, 0.72, 0.08);
-      setPartId(iv.group, 'f04-engine');
-      block.group.add(iv.group);
-      intakeValves.push(iv);
-      const ev = createValve(mats, { length: 0.2, headRadius: 0.058, maxLift: 0.05 });
-      ev.group.position.set(x, 0.72, -0.08);
-      setPartId(ev.group, 'f04-engine');
-      block.group.add(ev.group);
-      exhaustValves.push(ev);
-    }
-
-    /* ---------------- 吸気マニホルド / 排気マニホルド ---------------- */
-    const intakeManifold = createPipeRun({
-      points: [
-        [0.72, 1.08, -0.12],
-        [1.05, 1.06, -0.07],
-        [1.55, 1.05, -0.06],
-        [2.05, 1.06, -0.07],
-        [2.35, 1.08, -0.12],
-      ],
-      radius: 0.058,
-      material: mats.aluminum,
-      flow: { color: INTAKE_COLOR, count: 10, size: 0.06, speed: 0.4 },
-      name: 'f04-intake-manifold',
-    });
-    setPartId(intakeManifold.group, 'f04-engine');
-    root.add(intakeManifold.group);
-    if (intakeManifold.flow) intakeFlows.push(intakeManifold.flow);
-
-    const exhaustManifold = createPipeRun({
-      points: [
-        [2.3, 0.86, -0.72],
-        [2.05, 0.84, -0.78],
-        [1.55, 0.84, -0.8],
-        [1.05, 0.84, -0.8],
-        [0.6, 0.86, -0.8],
-        [0.1, 0.93, -0.8],
-        [-0.35, 1.0, -0.78],
-        [-0.56, 1.05, -0.76],
-      ],
-      radius: 0.055,
-      material: mats.castIron,
-      flow: { color: EXHAUST_COLOR, count: 12, size: 0.06, speed: 0.45 },
-      name: 'f04-exhaust-manifold',
-    });
-    setPartId(exhaustManifold.group, 'f04-engine');
-    root.add(exhaustManifold.group);
-    if (exhaustManifold.flow) exhaustFlows.push(exhaustManifold.flow);
-
-    for (let i = 0; i < block.cylinders.length; i += 1) {
-      const x = 1.55 + block.cylinderX(i);
-      const branchIn = createPipeRun({
-        points: [
-          [x, 1.04, -0.09],
-          [x, 1.01, -0.18],
-          [x, 0.99, -0.26],
+    addFlow(
+      [
+        [
+          [2.3, 0.86, -0.72],
+          [2.05, 0.84, -0.78],
+          [1.55, 0.84, -0.8],
+          [1.05, 0.84, -0.8],
+          [0.6, 0.86, -0.8],
+          [0.1, 0.93, -0.8],
+          [-0.35, 1.0, -0.78],
+          [-0.56, 1.05, -0.76],
         ],
-        radius: 0.04,
-        material: mats.aluminum,
-        flow: { color: INTAKE_COLOR, count: 5, size: 0.05, speed: 0.5 },
-        tubularSegments: 16,
-        name: `f04-intake-branch-${i}`,
-      });
-      setPartId(branchIn.group, 'f04-engine');
-      root.add(branchIn.group);
-      if (branchIn.flow) intakeFlows.push(branchIn.flow);
-
-      const branchOut = createPipeRun({
-        points: [
-          [x, 0.95, -0.55],
-          [x, 0.88, -0.68],
-          [x, 0.86, -0.78],
+      ],
+      EXHAUST_COLOR,
+      12,
+      0.06,
+      'f04-engine',
+      exhaustFlows,
+    );
+    for (let i = 0; i < CYL_X.length; i += 1) {
+      const x = CYL_X[i];
+      addFlow(
+        [
+          [
+            [x, 0.95, -0.55],
+            [x, 0.88, -0.68],
+            [x, 0.86, -0.78],
+          ],
         ],
-        radius: 0.04,
-        material: mats.castIron,
-        flow: { color: EXHAUST_COLOR, count: 6, size: 0.05, speed: 0.55 },
-        tubularSegments: 16,
-        name: `f04-exhaust-branch-${i}`,
-      });
-      setPartId(branchOut.group, 'f04-engine');
-      root.add(branchOut.group);
-      if (branchOut.flow) exhaustFlows.push(branchOut.flow);
+        EXHAUST_COLOR,
+        6,
+        0.05,
+        'f04-engine',
+        exhaustFlows,
+      );
     }
-
-    /* ---------------- 吸気配管：エア・クリーナ → コンプレッサ → インタークーラ → マニホルド ---------------- */
-    const airInPipe = createPipeRun({
-      points: [
-        [-3.08, 0.48, -0.45],
-        [-2.75, 0.9, -0.52],
-        [-2.0, 1.12, -0.7],
-        [-1.25, 1.07, -0.75],
+    addFlow(
+      [
+        [
+          [-0.63, 0.82, -0.78],
+          [-0.7, 0.58, -0.92],
+          [-0.8, 0.5, -1.1],
+          [-0.6, 0.52, -1.2],
+          [-0.34, 0.52, -1.2],
+        ],
       ],
-      radius: 0.055,
-      material: mats.steelDark,
-      flow: { color: INTAKE_COLOR, count: 10, size: 0.06, speed: 0.4 },
-      name: 'f04-air-in-pipe',
-    });
-    setPartId(airInPipe.group, 'f04-air-cleaner');
-    root.add(airInPipe.group);
-    if (airInPipe.flow) intakeFlows.push(airInPipe.flow);
-
-    const chargePipe = createPipeRun({
-      points: [
-        [-1.17, 1.28, -0.75],
-        [-1.28, 1.46, -0.35],
-        [-1.42, 1.42, 0.25],
-        [-1.42, 1.32, 0.6],
+      EXHAUST_COLOR,
+      10,
+      0.06,
+      'f04-turbo',
+      exhaustFlows,
+    );
+    const egrFlow = addFlow(
+      [
+        [
+          [0.58, 0.88, -0.8],
+          [0.24, 1.1, -0.86],
+          [0.3, 1.38, -0.5],
+          [0.56, 1.32, -0.12],
+          [0.86, 1.14, -0.05],
+        ],
       ],
-      radius: 0.05,
-      material: mats.steel,
-      flow: { color: INTAKE_COLOR, count: 8, size: 0.055, speed: 0.5 },
-      name: 'f04-charge-pipe',
-    });
-    setPartId(chargePipe.group, 'f04-turbo');
-    root.add(chargePipe.group);
-    if (chargePipe.flow) intakeFlows.push(chargePipe.flow);
+      EXHAUST_COLOR,
+      8,
+      0.055,
+      'f04-egr',
+      exhaustFlows,
+    );
+    egrFlow.setVisible(false);
 
-    const cooledPipe = createPipeRun({
-      points: [
-        [-0.38, 1.3, 0.62],
-        [-0.1, 1.32, 0.35],
-        [0.42, 1.22, 0.05],
-        [0.72, 1.1, -0.1],
+    addFlow(
+      [
+        [
+          [0.42, 0.52, -1.2],
+          [0.6, 0.52, -1.2],
+          [0.79, 0.52, -1.2],
+        ],
       ],
-      radius: 0.055,
-      material: mats.steel,
-      flow: { color: INTAKE_COLOR, count: 8, size: 0.055, speed: 0.5 },
-      name: 'f04-cooled-pipe',
-    });
-    setPartId(cooledPipe.group, 'f04-intercooler');
-    root.add(cooledPipe.group);
-    if (cooledPipe.flow) intakeFlows.push(cooledPipe.flow);
-
-    /* ---------------- 排気管：タービン → 三元触媒 → DPF → テールパイプ ---------------- */
-    const downPipe = createPipeRun({
-      points: [
-        [-0.63, 0.82, -0.78],
-        [-0.7, 0.58, -0.92],
-        [-0.8, 0.5, -1.1],
-        [-0.6, 0.52, -1.2],
-        [-0.34, 0.52, -1.2],
+      CLEAN_COLOR,
+      6,
+      0.055,
+      'f04-catalyst',
+      cleanFlows,
+    );
+    addFlow(
+      [
+        [
+          [1.7, 0.52, -1.2],
+          [2.2, 0.5, -1.2],
+          [2.8, 0.46, -1.2],
+        ],
       ],
-      radius: 0.05,
-      material: mats.steel,
-      flow: { color: EXHAUST_COLOR, count: 10, size: 0.06, speed: 0.5 },
-      name: 'f04-down-pipe',
-    });
-    setPartId(downPipe.group, 'f04-turbo');
-    root.add(downPipe.group);
-    if (downPipe.flow) exhaustFlows.push(downPipe.flow);
-
-    // 三元触媒
-    const catalyst = new THREE.Group();
-    catalyst.name = 'f04-catalyst';
-    catalyst.position.set(0.05, 0.52, -1.2);
-    catalyst.add(
-      createCylinderMesh(0.16, 0.16, 0.46, mats.steel, {
-        radialSegments: 16,
-        rotation: [0, 0, Math.PI / 2],
-        name: 'catalyst-body',
-      }),
+      CLEAN_COLOR,
+      8,
+      0.055,
+      'f04-dpf',
+      cleanFlows,
     );
-    catalyst.add(
-      createCylinderMesh(0.16, 0.075, 0.14, mats.steelDark, {
-        radialSegments: 16,
-        rotation: [0, 0, -Math.PI / 2],
-        position: [-0.3, 0, 0],
-        name: 'catalyst-inlet',
-      }),
-    );
-    catalyst.add(
-      createCylinderMesh(0.075, 0.16, 0.14, mats.steelDark, {
-        radialSegments: 16,
-        rotation: [0, 0, Math.PI / 2],
-        position: [0.3, 0, 0],
-        name: 'catalyst-outlet',
-      }),
-    );
-    catalyst.add(
-      createTorusMesh(0.165, 0.014, mats.copper, {
-        radialSegments: 6,
-        tubularSegments: 18,
-        rotation: [0, Math.PI / 2, 0],
-        position: [-0.14, 0, 0],
-        name: 'catalyst-band-a',
-      }),
-    );
-    catalyst.add(
-      createTorusMesh(0.165, 0.014, mats.copper, {
-        radialSegments: 6,
-        tubularSegments: 18,
-        rotation: [0, Math.PI / 2, 0],
-        position: [0.14, 0, 0],
-        name: 'catalyst-band-b',
-      }),
-    );
-    setPartId(catalyst, 'f04-catalyst');
-    root.add(catalyst);
-
-    // DPF（微粒子捕集フィルタ）
-    const dpf = new THREE.Group();
-    dpf.name = 'f04-dpf';
-    dpf.position.set(1.25, 0.52, -1.2);
-    dpf.add(
-      createCylinderMesh(0.18, 0.18, 0.6, mats.castIron, {
-        radialSegments: 16,
-        rotation: [0, 0, Math.PI / 2],
-        name: 'dpf-body',
-      }),
-    );
-    dpf.add(
-      createCylinderMesh(0.18, 0.075, 0.15, mats.steelDark, {
-        radialSegments: 16,
-        rotation: [0, 0, -Math.PI / 2],
-        position: [-0.37, 0, 0],
-        name: 'dpf-inlet',
-      }),
-    );
-    dpf.add(
-      createCylinderMesh(0.075, 0.18, 0.15, mats.steelDark, {
-        radialSegments: 16,
-        rotation: [0, 0, Math.PI / 2],
-        position: [0.37, 0, 0],
-        name: 'dpf-outlet',
-      }),
-    );
-    dpf.add(
-      createTorusMesh(0.185, 0.015, mats.copper, {
-        radialSegments: 6,
-        tubularSegments: 18,
-        rotation: [0, Math.PI / 2, 0],
-        position: [-0.18, 0, 0],
-        name: 'dpf-band-a',
-      }),
-    );
-    dpf.add(
-      createTorusMesh(0.185, 0.015, mats.copper, {
-        radialSegments: 6,
-        tubularSegments: 18,
-        rotation: [0, Math.PI / 2, 0],
-        position: [0.18, 0, 0],
-        name: 'dpf-band-b',
-      }),
-    );
-    setPartId(dpf, 'f04-dpf');
-    root.add(dpf);
-
-    const midPipe = createPipeRun({
-      points: [
-        [0.42, 0.52, -1.2],
-        [0.6, 0.52, -1.2],
-        [0.79, 0.52, -1.2],
-      ],
-      radius: 0.05,
-      material: mats.steel,
-      flow: { color: CLEAN_COLOR, count: 6, size: 0.055, speed: 0.5 },
-      tubularSegments: 16,
-      name: 'f04-mid-pipe',
-    });
-    setPartId(midPipe.group, 'f04-catalyst');
-    root.add(midPipe.group);
-    if (midPipe.flow) cleanFlows.push(midPipe.flow);
-
-    const tailPipe = createPipeRun({
-      points: [
-        [1.7, 0.52, -1.2],
-        [2.2, 0.5, -1.2],
-        [2.8, 0.46, -1.2],
-      ],
-      radius: 0.052,
-      material: mats.steel,
-      flow: { color: CLEAN_COLOR, count: 8, size: 0.055, speed: 0.55 },
-      name: 'f04-tail-pipe',
-    });
-    setPartId(tailPipe.group, 'f04-dpf');
-    root.add(tailPipe.group);
-    if (tailPipe.flow) cleanFlows.push(tailPipe.flow);
-
-    /* ---------------- EGR（排気 → 吸気） ---------------- */
-    const egrPipe = createPipeRun({
-      points: [
-        [0.58, 0.88, -0.8],
-        [0.24, 1.1, -0.86],
-        [0.3, 1.38, -0.5],
-        [0.56, 1.32, -0.12],
-        [0.86, 1.14, -0.05],
-      ],
-      radius: 0.035,
-      material: mats.steelDark,
-      flow: { color: EXHAUST_COLOR, count: 8, size: 0.055, speed: 0.5 },
-      name: 'f04-egr-pipe',
-    });
-    setPartId(egrPipe.group, 'f04-egr');
-    root.add(egrPipe.group);
-    const egrValve = createBoxMesh([0.15, 0.17, 0.15], mats.copper, {
-      position: [0.3, 1.44, -0.5],
-      name: 'f04-egr-valve',
-    });
-    setPartId(egrValve, 'f04-egr');
-    root.add(egrValve);
-    if (egrPipe.flow) {
-      egrPipe.flow.setVisible(false);
-      exhaustFlows.push(egrPipe.flow);
-    }
-    const egrFlow = egrPipe.flow;
-
-    /* ---------------- PCV（ブローバイ・ガスの戻し） ---------------- */
-    const pcvPipe = createPipeRun({
-      points: [
-        [1.55, 0.44, -0.35],
-        [1.32, 0.72, -0.28],
-        [1.12, 0.98, -0.1],
-      ],
-      radius: 0.02,
-      material: mats.rubber,
-      tubularSegments: 20,
-      name: 'f04-pcv-pipe',
-    });
-    setPartId(pcvPipe.group, 'f04-engine');
-    root.add(pcvPipe.group);
-    const pcvValve = createBoxMesh([0.06, 0.08, 0.06], mats.copper, {
-      position: [1.26, 0.78, -0.24],
-      name: 'f04-pcv-valve',
-    });
-    setPartId(pcvValve, 'f04-engine');
-    root.add(pcvValve);
 
     /* ---------------- 計器 / 説明板 ---------------- */
     const gauge = createGauge({
@@ -759,6 +463,14 @@ const scene: SceneDefinition = defineScene({
     root.add(plate.group);
 
     /* ---------------- 帧更新 ---------------- */
+    const ENGINE_Y = 0.42; // シリンダ基準高さ（root 座標）
+    const CYL_HEIGHT = 0.5;
+    const CYL_CLEARANCE = 0.09;
+    const CYL_STROKE = 0.16;
+    const PISTON_H = 0.12;
+    const VALVE_Y = 0.92;
+    const VALVE_MAX_LIFT = 0.05;
+
     let crankPhase = 0;
     let turboPhase = 0;
     let lastState = '';
@@ -777,23 +489,31 @@ const scene: SceneDefinition = defineScene({
 
       // タービンとコンプレッサは同じ軸 → 同じ角度で回る
       turboPhase = (turboPhase + step * (3 + turboDrive * 30)) % (Math.PI * 2);
-      compWheel.rotation.z = turboPhase;
-      turbineWheel.rotation.z = turboPhase;
+      compWheel.rotation.x = turboPhase;
+      turbineWheel.rotation.x = turboPhase;
 
       // クランク：3 気筒を 1/3 ずつ位相をずらす（吸気→圧縮→燃焼→排気）
       crankPhase = (crankPhase + step * (0.3 + (rpm / 4000) * 1.1)) % 1;
-      const n = block.cylinders.length;
+      const n = pistons.length;
       for (let i = 0; i < n; i += 1) {
         const u = (crankPhase + i / n) % 1;
-        const cyl = block.cylinders[i];
-        cyl.setStroke(0.5 + 0.5 * Math.cos(2 * Math.PI * u));
+        const strokeT = 0.5 + 0.5 * Math.cos(2 * Math.PI * u);
+        const crownY = lerp(
+          CYL_HEIGHT - CYL_CLEARANCE - CYL_STROKE,
+          CYL_HEIGHT - CYL_CLEARANCE,
+          clamp01(strokeT),
+        );
+        pistons[i].position.y = ENGINE_Y + crownY - PISTON_H / 2;
+        const chamberY = ENGINE_Y + (crownY + CYL_HEIGHT) / 2;
         const intakeLift = u > 0.5 && u < 0.75 ? Math.sin((Math.PI * (u - 0.5)) / 0.25) : 0;
         const exhaustLift = u > 0.25 && u < 0.5 ? Math.sin((Math.PI * (u - 0.25)) / 0.25) : 0;
-        intakeValves[i].setLift(intakeLift);
-        exhaustValves[i].setLift(exhaustLift);
+        intakeValves[i].position.y = VALVE_Y - intakeLift * VALVE_MAX_LIFT;
+        exhaustValves[i].position.y = VALVE_Y - exhaustLift * VALVE_MAX_LIFT;
         const burn = u < 0.2 ? Math.pow(1 - u / 0.2, 0.7) : 0;
-        cyl.setFlame(burn * (clogged ? 0.55 : 1));
+        flames[i].mesh.position.set(CYL_X[i], chamberY, -0.35);
+        flames[i].set(burn * (clogged ? 0.55 : 1));
       }
+      crankPulley.rotation.x = crankPhase * Math.PI * 2;
 
       // 吸気（青）/ 排気（暖色）/ 浄化後（灰）の流れ
       const intakeSpeed = 0.1 + airDrive * 1.1;
@@ -802,8 +522,8 @@ const scene: SceneDefinition = defineScene({
       for (let i = 0; i < exhaustFlows.length; i += 1) exhaustFlows[i].update(elapsed, exhaustSpeed);
       for (let i = 0; i < cleanFlows.length; i += 1) cleanFlows[i].update(elapsed, 0.2 + turboDrive * 0.8);
 
-      if (egrFlow) egrFlow.setVisible(egrOn);
-      if (egrFlow && egrOn) egrFlow.update(elapsed, 0.5);
+      egrFlow.setVisible(egrOn);
+      if (egrOn) egrFlow.update(elapsed, 0.5);
 
       gauge.update(Math.max(0, 10 + turboDrive * 165 - (clogged ? 25 : 0)));
 
@@ -844,6 +564,7 @@ const scene: SceneDefinition = defineScene({
         for (const f of intakeFlows) f.dispose();
         for (const f of exhaustFlows) f.dispose();
         for (const f of cleanFlows) f.dispose();
+        for (const flame of flames) flame.material.dispose();
         gauge.dispose();
         plate.dispose();
         disposeMaterials(mats);

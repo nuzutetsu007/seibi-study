@@ -10,17 +10,14 @@ import {
   createGlowMaterial,
   createMaterials,
   createPlate,
-  createPlatform,
-  createSpring,
   defineScene,
   disposeMaterials,
   disposeObject,
-  setPartId,
+  loadScultaModel,
   type SceneDefinition,
   type SceneInstance,
   type SceneParams,
 } from '../../kit';
-import { createChassisFrame, createDetailedWheel, createGuideLine, createRod } from './chassis-b';
 
 const WHEEL_R = 0.36;
 const WHEEL_W = 0.22;
@@ -178,121 +175,90 @@ const scene: SceneDefinition = defineScene({
     },
   ],
 
-  build(): SceneInstance {
+  async build(ctx): Promise<SceneInstance> {
     const mats = createMaterials();
-    const root = new THREE.Group();
-    root.name = 'chassis-04-root';
 
-    root.add(createPlatform({ width: 5.2, depth: 3.8 }));
-
-    /* ---------------- 角度引导线材质（挂在网格上，随 disposeObject 释放） ---------------- */
+    /* ---------------- 角度引导线材质（モデル側の "guide" / "guideRef" に割り当て） ---------------- */
     const guideMat = createGlowMaterial(0xf5a524, 0.85);
     const refMat = createGlowMaterial(0x58c4dc, 0.55);
 
-    /* ---------------- 车架 ---------------- */
-    const frame = createChassisFrame({
-      length: 1.7,
-      width: 0.9,
-      height: 0.62,
-      crossMembers: 3,
+    /* ---------------- Sculta モデル（工位 + 車架 + 左右の車輪 + 主销轴 + 引导线） ---------------- */
+    const model = await loadScultaModel('chassis-04', {
       mats,
+      rootName: 'chassis-04-root',
+      materials: { guide: guideMat, guideRef: refMat },
+      bindings: {
+        // 左右の車輪（キャンバ / トー / キャスタで傾ける）
+        wheel_l: { noPartId: true, pivot: [AXLE_X, WHEEL_R, -TRACK] },
+        wheel_r: { noPartId: true, pivot: [AXLE_X, WHEEL_R, TRACK] },
+        wl_tire: { partId: 'tire' },
+        wl_tread: { partId: 'tire' },
+        wl_sidewall_outer: { partId: 'tire' },
+        wl_sidewall_inner: { partId: 'tire' },
+        wl_rim_barrel: { partId: 'wheel' },
+        wl_rim_lip: { partId: 'wheel' },
+        wl_rim_spokes: { partId: 'wheel' },
+        wl_hub: { partId: 'wheel' },
+        wl_nuts_outer: { partId: 'wheel-nut' },
+        wl_nuts_inner: { partId: 'wheel-nut' },
+        wr_tire: { partId: 'tire' },
+        wr_tread: { partId: 'tire' },
+        wr_sidewall_outer: { partId: 'tire' },
+        wr_sidewall_inner: { partId: 'tire' },
+        wr_rim_barrel: { partId: 'wheel' },
+        wr_rim_lip: { partId: 'wheel' },
+        wr_rim_spokes: { partId: 'wheel' },
+        wr_hub: { partId: 'wheel' },
+        wr_nuts_outer: { partId: 'wheel-nut' },
+        wr_nuts_inner: { partId: 'wheel-nut' },
+        // キングピン（かじ取り軸）
+        kingpin_l: { partId: 'kingpin', pivot: [AXLE_X, WHEEL_R, -TRACK] },
+        kingpin_r: { partId: 'kingpin', pivot: [AXLE_X, WHEEL_R, TRACK] },
+        // 角度ガイド（キャンバ / トー / キャスタ）と参照線
+        camber_guide_l: { partId: 'camber', pivot: [AXLE_X + 0.16, WHEEL_R, -TRACK] },
+        camber_guide_r: { partId: 'camber', pivot: [AXLE_X + 0.16, WHEEL_R, TRACK] },
+        camber_ref_l: { noPartId: true },
+        camber_ref_r: { noPartId: true },
+        toe_guide_l: { partId: 'toe', pivot: [AXLE_X, WHEEL_R + 0.34, -TRACK] },
+        toe_guide_r: { partId: 'toe', pivot: [AXLE_X, WHEEL_R + 0.34, TRACK] },
+        toe_ref_l: { noPartId: true },
+        toe_ref_r: { noPartId: true },
+        caster_guide_l: { partId: 'caster', pivot: [AXLE_X, WHEEL_R + 0.04, -TRACK - 0.2] },
+        caster_guide_r: { partId: 'caster', pivot: [AXLE_X, WHEEL_R + 0.04, TRACK + 0.2] },
+        caster_ref_l: { noPartId: true },
+        caster_ref_r: { noPartId: true },
+      },
+      hotspots: ctx.hotspots,
     });
-    frame.position.set(0.15, 0, 0);
-    root.add(frame);
+    const root = model.root;
 
-    /* ---------------- 左右前轮 + 悬架 + 主销 + 引导线 ---------------- */
-    const sides = [-1, 1];
-    const pivots: THREE.Group[] = [];
-    const axes: THREE.Group[] = [];
-    const camberTilt: THREE.Group[] = [];
-    const toeTilt: THREE.Group[] = [];
-    const casterTilt: THREE.Group[] = [];
+    /* ---------------- 左右前輪 + 主销 + 引导线のハンドル ---------------- */
+    const sides = [-1, 1] as const;
+    const suffix = ['l', 'r'];
+    const wheels: THREE.Object3D[] = [];
+    const axes: THREE.Object3D[] = [];
+    const camberTilt: THREE.Object3D[] = [];
+    const toeTilt: THREE.Object3D[] = [];
+    const casterTilt: THREE.Object3D[] = [];
     const guideGroups: THREE.Object3D[] = [];
-
-    for (const s of sides) {
-      const z = s * TRACK;
-
-      /* 车轮转向节（绕轮心做 camber / toe / caster 姿态） */
-      const pivot = new THREE.Group();
-      pivot.name = `knuckle-${s > 0 ? 'r' : 'l'}`;
-      pivot.position.set(AXLE_X, WHEEL_R, z);
-      const wheel = createDetailedWheel({
-        radius: WHEEL_R,
-        width: WHEEL_W,
-        mats,
-        treadBlocks: 12,
-        rimSpokes: 5,
-        section: false,
-        wear: false,
-        balanceWeight: false,
-      });
-      wheel.group.position.set(0, 0, 0);
-      pivot.add(wheel.group);
-      root.add(pivot);
-      pivots.push(pivot);
-
-      /* 悬架：下摆臂 + 弹簧 + 支柱 */
-      root.add(createRod([AXLE_X, 0.5, s * 0.45], [AXLE_X, 0.3, z], 0.022, mats.steelDark, 'lower-arm'));
-      const spring = createSpring({
-        radius: 0.07,
-        length: 0.26,
-        turns: 6,
-        wireRadius: 0.015,
-        material: mats.steelDark,
-      });
-      spring.position.set(AXLE_X, 0.63, z);
-      spring.name = 'strut-spring';
-      root.add(spring);
-      root.add(createRod([AXLE_X, 0.5, z], [AXLE_X, 0.78, z], 0.018, mats.chrome, 'strut-rod'));
-      root.add(createRod([AXLE_X, 0.78, z], [AXLE_X, 0.78, s * 0.45], 0.02, mats.steelDark, 'strut-top'));
-
-      /* キングピン（かじ取り軸）：キャスタ角だけ傾く */
-      const axis = new THREE.Group();
-      axis.name = 'kingpin-axis';
-      axis.position.set(AXLE_X, WHEEL_R, z);
-      const kingpin = createGuideLine(0.72, 0.014, mats.steelDark, 'kingpin');
-      kingpin.position.set(0, 0.06, 0);
-      axis.add(kingpin);
-      setPartId(axis, 'kingpin');
-      root.add(axis);
-      axes.push(axis);
-
-      /* キャンバ引导线（正视方向 YZ 平面，置于车轮前方） */
-      const camberRef = createGuideLine(0.9, 0.008, refMat, 'camber-ref');
-      camberRef.position.set(AXLE_X + 0.16, WHEEL_R, z);
-      root.add(camberRef);
-      const camGroup = new THREE.Group();
-      camGroup.position.set(AXLE_X + 0.16, WHEEL_R, z);
-      camGroup.add(createGuideLine(0.9, 0.011, guideMat, 'camber-angle'));
-      setPartId(camGroup, 'camber');
-      root.add(camGroup);
-      camberTilt.push(camGroup);
-      guideGroups.push(camGroup, camberRef);
-
-      /* トー引导线（俯视方向 XZ 平面，置于车轮上方） */
-      const toeRef = new THREE.Group();
-      toeRef.position.set(AXLE_X, WHEEL_R + 0.34, z);
-      toeRef.add(createRod([-0.36, 0, 0], [0.46, 0, 0], 0.008, refMat, 'toe-ref'));
-      root.add(toeRef);
-      const toeGroup = new THREE.Group();
-      toeGroup.position.set(AXLE_X, WHEEL_R + 0.34, z);
-      toeGroup.add(createRod([-0.36, 0, 0], [0.46, 0, 0], 0.011, guideMat, 'toe-angle'));
-      setPartId(toeGroup, 'toe');
-      root.add(toeGroup);
-      toeTilt.push(toeGroup);
-      guideGroups.push(toeGroup, toeRef);
-
-      /* キャスタ引导线（侧视方向 XY 平面，置于车轮外侧） */
-      const casterRef = createGuideLine(0.76, 0.008, refMat, 'caster-ref');
-      casterRef.position.set(AXLE_X, WHEEL_R + 0.04, z + s * 0.2);
-      root.add(casterRef);
-      const casGroup = new THREE.Group();
-      casGroup.position.set(AXLE_X, WHEEL_R + 0.04, z + s * 0.2);
-      casGroup.add(createGuideLine(0.76, 0.011, guideMat, 'caster-angle'));
-      setPartId(casGroup, 'caster');
-      root.add(casGroup);
-      casterTilt.push(casGroup);
-      guideGroups.push(casGroup, casterRef);
+    for (let i = 0; i < sides.length; i++) {
+      const sfx = suffix[i];
+      wheels.push(model.find(`wheel_${sfx}`));
+      axes.push(model.find(`kingpin_${sfx}`));
+      const camber = model.find(`camber_guide_${sfx}`);
+      const toe = model.find(`toe_guide_${sfx}`);
+      const caster = model.find(`caster_guide_${sfx}`);
+      camberTilt.push(camber);
+      toeTilt.push(toe);
+      casterTilt.push(caster);
+      guideGroups.push(
+        camber,
+        model.find(`camber_ref_${sfx}`),
+        toe,
+        model.find(`toe_ref_${sfx}`),
+        caster,
+        model.find(`caster_ref_${sfx}`),
+      );
     }
 
     /* ---------------- 数值说明板 ---------------- */
@@ -320,14 +286,13 @@ const scene: SceneDefinition = defineScene({
       for (let i = 0; i < sides.length; i++) {
         const s = sides[i];
         // 前後左右で外側方向が逆になるので、キャンバ／トーは左右で符号を反転する
-        pivots[i].rotation.set(camberRad * s, toeRad * s, casterRad);
+        wheels[i].rotation.set(camberRad * s, toeRad * s, casterRad);
         axes[i].rotation.set(0, 0, casterRad);
         camberTilt[i].rotation.set(camberRad * s, 0, 0);
         toeTilt[i].rotation.set(0, toeRad * s, 0);
         casterTilt[i].rotation.set(0, 0, casterRad);
       }
       for (const g of guideGroups) g.visible = showGuides;
-      for (const a of axes) a.visible = true;
 
       const camberLabel = camberDeg < 0 ? '負キャンバ' : camberDeg > 0 ? '正キャンバ' : '0';
       const casterLabel = casterDeg > 0 ? '正キャスタ' : casterDeg < 0 ? '負キャスタ' : '0';
@@ -355,6 +320,8 @@ const scene: SceneDefinition = defineScene({
       dispose(): void {
         plate.dispose();
         disposeMaterials(mats);
+        guideMat.dispose();
+        refMat.dispose();
         disposeObject(root);
       },
     };

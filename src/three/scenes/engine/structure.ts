@@ -206,7 +206,6 @@ export const structureScene: SceneDefinition = {
       description:
         '压缩比＝活塞位于下止点时的气缸内容积 ÷ 位于上止点时的容积（燃烧室容积）。柴油发动机（ジーゼル）的压缩比通常比汽油发动机高，因为它把空气强烈压缩以产生高温；汽油发动机压缩比过高时，容易发生爆震（ノッキング）等异常燃烧。',
       position: [3.0, 2.6, 0.5],
-      followPart: true,
     },
   ],
   steps: [

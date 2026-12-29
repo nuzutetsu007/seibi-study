@@ -1,0 +1,136 @@
+# chassis-02 サスペンション — ストラット式（独立懸架）vs リーフ・スプリング（車軸懸架）
+# 座標：sculta x = three.x, sculta y = -three.z, sculta z = three.y（単位：メートル）
+# three.js 側のバインド：
+#   strut_assembly / leaf_assembly … 並べて比較・退避（pivot が three z = ∓1.3）
+#   strut_arm_*（lower-arm の回転）、strut_spring_*（コイルの伸縮）、strut_damper_*_rod（ロッドの伸縮）
+#   leaf_axle（車軸ごと上下）、leaf_pack_*（板ばねのたわみ）
+
+def tire(rr, ww, px, py, pz) = cyl(rr, ww, segs=20, axis=y, at=(px, py, pz))
+  | mat("rubber", color=(0.106, 0.122, 0.149), metallic=0.0, roughness=0.95)
+def rim(rr, ww, px, py, pz) = cyl(rr, ww, segs=16, axis=y, at=(px, py, pz))
+  | mat("aluminum", color=(0.761, 0.792, 0.827), metallic=0.9, roughness=0.28)
+def lip(rr, ww, px, py, pz) = pipe(rr * 1.02, rr * 0.949, ww * 0.9, segs=16, axis=y, at=(px, py, pz))
+  | mat("aluminum", color=(0.761, 0.792, 0.827), metallic=0.9, roughness=0.28)
+def hub(rr, ww, px, py, pz) = cyl(rr * 0.2, ww * 1.02, segs=12, axis=y, at=(px, py, pz))
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+
+# ---------------- 工位 ----------------
+platform = box(1.8, 4.2, 0.12, at=(0, 0, -0.06))
+  | mat("floor", color=(0.078, 0.102, 0.133), metallic=0.25, roughness=0.85)
+
+# ================= 1. ストラット式（three z = -1.3 → sculta y = +1.3） =================
+# --- 左コーナー（side = -1 → three z が − 側） ---
+strut_arm_l_beam = box(0.09, 0.44, 0.05, at=(0, 1.68, 0.28))
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+strut_arm_l_knuckle = box(0.10, 0.07, 0.24, at=(0, 1.8912, 0.30))
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+strut_spring_l_coil = tube([
+    (0.1 * cos(2 * pi * 6 * i / 36), 1.8 + 0.1 * sin(2 * pi * 6 * i / 36), 0.45545 + 0.52455 * i / 36)
+    for i in range(37)
+  ], r=0.017)
+  | mat("chrome", color=(0.875, 0.902, 0.933), metallic=0.95, roughness=0.15)
+strut_damper_l_tube = cyl(0.042, 0.30, segs=14, axis=z, at=(0, 1.8, 0.83))
+  | mat("darkMetal", color=(0.169, 0.204, 0.251), metallic=0.6, roughness=0.55)
+strut_damper_l_rod = cyl(0.026, 1.0, segs=12, axis=z, at=(0, 1.8, 0))
+  | mat("darkMetal", color=(0.169, 0.204, 0.251), metallic=0.6, roughness=0.55)
+strut_mount_l = box(0.20, 0.24, 0.05, at=(0, 1.8, 0.96))
+  | mat("castIron", color=(0.290, 0.318, 0.357), metallic=0.5, roughness=0.75)
+strut_wheel_l_tire = tire(0.30, 0.18, 0, 1.9, 0.30)
+strut_wheel_l_rim = rim(0.186, 0.1512, 0, 1.9, 0.30)
+strut_wheel_l_lip = lip(0.186, 0.18, 0, 1.9, 0.30)
+strut_wheel_l_hub = hub(0.30, 0.18, 0, 1.9, 0.30)
+
+# --- 右コーナー（side = +1 → three z が ＋ 側） ---
+strut_arm_r_beam = box(0.09, 0.44, 0.05, at=(0, 0.92, 0.28))
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+strut_arm_r_knuckle = box(0.10, 0.07, 0.24, at=(0, 0.7088, 0.30))
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+strut_spring_r_coil = tube([
+    (0.1 * cos(2 * pi * 6 * i / 36), 0.8 + 0.1 * sin(2 * pi * 6 * i / 36), 0.45545 + 0.52455 * i / 36)
+    for i in range(37)
+  ], r=0.017)
+  | mat("chrome", color=(0.875, 0.902, 0.933), metallic=0.95, roughness=0.15)
+strut_damper_r_tube = cyl(0.042, 0.30, segs=14, axis=z, at=(0, 0.8, 0.83))
+  | mat("darkMetal", color=(0.169, 0.204, 0.251), metallic=0.6, roughness=0.55)
+strut_damper_r_rod = cyl(0.026, 1.0, segs=12, axis=z, at=(0, 0.8, 0))
+  | mat("darkMetal", color=(0.169, 0.204, 0.251), metallic=0.6, roughness=0.55)
+strut_mount_r = box(0.20, 0.24, 0.05, at=(0, 0.8, 0.96))
+  | mat("castIron", color=(0.290, 0.318, 0.357), metallic=0.5, roughness=0.75)
+strut_wheel_r_tire = tire(0.30, 0.18, 0, 0.7, 0.30)
+strut_wheel_r_rim = rim(0.186, 0.1512, 0, 0.7, 0.30)
+strut_wheel_r_lip = lip(0.186, 0.18, 0, 0.7, 0.30)
+strut_wheel_r_hub = hub(0.30, 0.18, 0, 0.7, 0.30)
+
+# --- スタビライザ（左右を結ぶ棒）と車体（半透明） ---
+stabilizer = tube([
+    (-0.28, 1.88, 0.50), (-0.28, 1.82, 0.74), (-0.28, 0.78, 0.76), (-0.28, 0.72, 0.50)
+  ], r=0.022)
+  | mat("chrome", color=(0.875, 0.902, 0.933), metallic=0.95, roughness=0.15)
+strut_body_ghost = box(1.05, 1.2, 0.16, at=(0, 1.3, 1.06))
+  | mat("cutaway", color=(0.624, 0.706, 0.784), metallic=0.2, roughness=0.4, alpha=0.14)
+
+# ================= 2. リーフ・スプリング（three z = +1.3 → sculta y = -1.3） =================
+leaf_axle_beam = cyl(0.055, 1.02, segs=14, axis=y, at=(0, -1.3, 0.30))
+  | mat("castIron", color=(0.290, 0.318, 0.357), metallic=0.5, roughness=0.75)
+leaf_axle_diff = sphere(0.115, segs=14, at=(0, -1.3, 0.30))
+  | mat("castIron", color=(0.290, 0.318, 0.357), metallic=0.5, roughness=0.75)
+leaf_wheel_l_tire = tire(0.30, 0.18, 0, -1.9, 0.30)
+leaf_wheel_l_rim = rim(0.186, 0.1512, 0, -1.9, 0.30)
+leaf_wheel_l_lip = lip(0.186, 0.18, 0, -1.9, 0.30)
+leaf_wheel_l_hub = hub(0.30, 0.18, 0, -1.9, 0.30)
+leaf_wheel_r_tire = tire(0.30, 0.18, 0, -0.7, 0.30)
+leaf_wheel_r_rim = rim(0.186, 0.1512, 0, -0.7, 0.30)
+leaf_wheel_r_lip = lip(0.186, 0.18, 0, -0.7, 0.30)
+leaf_wheel_r_hub = hub(0.30, 0.18, 0, -0.7, 0.30)
+
+# 板ばね（3 枚重ね）: 原点は板束の中心（three y = 0.40）、X が車長方向、弧は中央が低い
+leaf_l_0 = tube([(-0.36, 0, 0.50), (-0.18, 0, 0.435), (0, 0, 0.40), (0.18, 0, 0.435), (0.36, 0, 0.50)], r=0.024)
+  | scale(1, 2.0833, 1) | move(0, -0.96, 0)
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+leaf_l_1 = tube([(-0.2988, 0, 0.443), (-0.1494, 0, 0.3858), (0, 0, 0.355), (0.1494, 0, 0.3858), (0.2988, 0, 0.443)], r=0.024)
+  | scale(1, 2.0833, 1) | move(0, -0.96, 0)
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+leaf_l_2 = tube([(-0.2376, 0, 0.386), (-0.1188, 0, 0.3366), (0, 0, 0.31), (0.1188, 0, 0.3366), (0.2376, 0, 0.386)], r=0.024)
+  | scale(1, 2.0833, 1) | move(0, -0.96, 0)
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+leaf_r_0 = tube([(-0.36, 0, 0.50), (-0.18, 0, 0.435), (0, 0, 0.40), (0.18, 0, 0.435), (0.36, 0, 0.50)], r=0.024)
+  | scale(1, 2.0833, 1) | move(0, -1.64, 0)
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+leaf_r_1 = tube([(-0.2988, 0, 0.443), (-0.1494, 0, 0.3858), (0, 0, 0.355), (0.1494, 0, 0.3858), (0.2988, 0, 0.443)], r=0.024)
+  | scale(1, 2.0833, 1) | move(0, -1.64, 0)
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+leaf_r_2 = tube([(-0.2376, 0, 0.386), (-0.1188, 0, 0.3366), (0, 0, 0.31), (0.1188, 0, 0.3366), (0.2376, 0, 0.386)], r=0.024)
+  | scale(1, 2.0833, 1) | move(0, -1.64, 0)
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+
+# フレーム（左右レール）と板ばねのハンガー（静止）
+leaf_rail_l = box(1.10, 0.10, 0.10, at=(0, -0.96, 1.0))
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+leaf_rail_r = box(1.10, 0.10, 0.10, at=(0, -1.64, 1.0))
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+leaf_hanger_ll = box(0.06, 0.09, 0.51, at=(-0.36, -0.96, 0.745))
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+leaf_hanger_lr = box(0.06, 0.09, 0.51, at=(0.36, -0.96, 0.745))
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+leaf_hanger_rl = box(0.06, 0.09, 0.51, at=(-0.36, -1.64, 0.745))
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+leaf_hanger_rr = box(0.06, 0.09, 0.51, at=(0.36, -1.64, 0.745))
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+leaf_body_ghost = box(1.05, 1.2, 0.16, at=(0, -1.3, 1.13))
+  | mat("cutaway", color=(0.624, 0.706, 0.784), metallic=0.2, roughness=0.4, alpha=0.14)
+
+# ---------------- グループ（ノード）構成 ----------------
+group("strut_assembly", ["stabilizer", "strut_body_ghost"])
+group("strut_assembly/strut_arms/strut_arm_l", ["strut_arm_l_beam", "strut_arm_l_knuckle"])
+group("strut_assembly/strut_arms/strut_arm_r", ["strut_arm_r_beam", "strut_arm_r_knuckle"])
+group("strut_assembly/strut_springs/strut_spring_l", ["strut_spring_l_coil"])
+group("strut_assembly/strut_springs/strut_spring_r", ["strut_spring_r_coil"])
+group("strut_assembly/strut_dampers", ["strut_damper_l_tube", "strut_damper_l_rod", "strut_damper_r_tube", "strut_damper_r_rod"])
+group("strut_assembly/strut_mounts", ["strut_mount_l", "strut_mount_r"])
+group("strut_assembly/strut_wheels/strut_wheel_l", ["strut_wheel_l_tire", "strut_wheel_l_rim", "strut_wheel_l_lip", "strut_wheel_l_hub"])
+group("strut_assembly/strut_wheels/strut_wheel_r", ["strut_wheel_r_tire", "strut_wheel_r_rim", "strut_wheel_r_lip", "strut_wheel_r_hub"])
+
+group("leaf_assembly", ["leaf_rail_l", "leaf_rail_r", "leaf_hanger_ll", "leaf_hanger_lr", "leaf_hanger_rl", "leaf_hanger_rr", "leaf_body_ghost"])
+group("leaf_assembly/leaf_axle", ["leaf_axle_beam", "leaf_axle_diff", "leaf_wheel_l_tire", "leaf_wheel_l_rim", "leaf_wheel_l_lip", "leaf_wheel_l_hub", "leaf_wheel_r_tire", "leaf_wheel_r_rim", "leaf_wheel_r_lip", "leaf_wheel_r_hub"])
+group("leaf_assembly/leaf_axle/leaf_packs/leaf_pack_l", ["leaf_l_0", "leaf_l_1", "leaf_l_2"])
+group("leaf_assembly/leaf_axle/leaf_packs/leaf_pack_r", ["leaf_r_0", "leaf_r_1", "leaf_r_2"])

@@ -1,0 +1,218 @@
+# engine-03 潤滑装置（オイル） — 断面エンジン + オイル経路（Sculta-Pipe）
+# 座標規約：sculta x = three.x, sculta y = -three.z, sculta z = three.y（単位：メートル）
+
+def steel(p) = p | mat("steel", color=(0.604, 0.651, 0.698), metallic=0.85, roughness=0.35)
+def steel_dark(p) = p | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+def dark_metal(p) = p | mat("darkMetal", color=(0.169, 0.204, 0.251), metallic=0.6, roughness=0.55)
+def cast_iron(p) = p | mat("castIron", color=(0.29, 0.318, 0.357), metallic=0.5, roughness=0.75)
+def aluminum(p) = p | mat("aluminum", color=(0.761, 0.792, 0.827), metallic=0.9, roughness=0.28)
+def chrome(p) = p | mat("chrome", color=(0.875, 0.902, 0.933), metallic=0.95, roughness=0.15)
+def plastic(p) = p | mat("plastic", color=(0.165, 0.188, 0.22), metallic=0.15, roughness=0.7)
+def glass_mat(p) = p | mat("glass", color=(0.561, 0.831, 0.910), metallic=0.1, roughness=0.08, alpha=0.18)
+def oil_mat(p) = p | mat("oil", color=(0.961, 0.647, 0.141), metallic=0.1, roughness=0.25, emissive=(0.961, 0.647, 0.141), emissive_strength=0.45)
+# 半透明の専用材質（three.js 側で createGlowMaterial 相当を作って差し替える）
+def filter_shell(p) = p | mat("filter_shell", color=(0.761, 0.792, 0.827), metallic=0.1, roughness=0.3, emissive=(0.761, 0.792, 0.827), emissive_strength=0.12, alpha=0.2)
+def filter_paper(p) = p | mat("filter_paper", color=(0.847, 0.698, 0.353), metallic=0.1, roughness=0.3, emissive=(0.847, 0.698, 0.353), emissive_strength=0.35)
+def liner_shell(p) = p | mat("liner_shell", color=(0.604, 0.651, 0.698), metallic=0.1, roughness=0.3, emissive=(0.604, 0.651, 0.698), emissive_strength=0.12, alpha=0.22)
+
+# ---------------- オイル・パン ----------------
+pan_bottom = steel_dark(box(3.1, 1.12, 0.08, at=(0, 0, 0.04)))
+pan_wall_l = steel_dark(box(0.09, 1.12, 0.58, at=(-1.505, 0, 0.33)))
+pan_wall_r = steel_dark(box(0.09, 1.12, 0.58, at=(1.505, 0, 0.33)))
+pan_wall_back = steel_dark(box(3.1, 0.09, 0.58, at=(0, 0.515, 0.33)))
+pan_wall_front = steel_dark(box(3.1, 0.09, 0.26, at=(0, -0.515, 0.17)))
+pan_drain = chrome(cyl(0.075, 0.09, segs=16, axis=y, at=(1.15, -0.52, 0.06)))
+group("oil_pan", ["pan_bottom", "pan_wall_l", "pan_wall_r", "pan_wall_back", "pan_wall_front", "pan_drain"])
+# 油面：底面 z=0.09 から高さ 1 の箱（three.js 側で scale.y を 0.36 / 0.14 に）
+pan_oil = oil_mat(box(2.9, 0.92, 1, at=(0, 0, 0.59)))
+
+# ---------------- オイル・ポンプ（吸い上げ〜加圧） ----------------
+pump_strainer = steel(cyl(0.16, 0.05, segs=20, at=(-1.0, -0.12, 0.21)))
+pump_housing = steel_dark(pipe(0.3, 0.28, 0.2, segs=28, axis=y, at=(-1.0, -0.32, 0.78)))
+pump_backplate = dark_metal(cyl(0.29, 0.025, segs=28, axis=y, at=(-1.0, -0.22, 0.78)))
+pump_window = glass_mat(cyl(0.27, 0.012, segs=30, axis=y, at=(-1.0, -0.425, 0.78)))
+pump_rim = chrome(pipe(0.31, 0.25, 0.06, segs=20, axis=y, at=(-1.0, -0.40, 0.78)))
+pump_rotor_outer = aluminum(gear(9, module=0.0427, h=0.05, bore=0.12) | rot(90, 0, 0) | move(-1.0, -0.395, 0.78))
+pump_rotor_inner = chrome(gear(7, module=0.0311, h=0.055, bore=0.05) | rot(90, 0, 0) | move(-0.965, -0.405, 0.805))
+pump_gear = steel_dark(gear(8, module=0.024, h=0.06) | rot(90, 0, 0) | move(-1.0, -0.17, 0.78))
+pump_pickup = steel_dark(tube([(-1.0000, -0.1200, 0.2400), (-0.9862, -0.1022, 0.2853), (-0.9715, -0.0842, 0.3302), (-0.9614, -0.0673, 0.3768), (-0.9619, -0.0529, 0.4251), (-0.9723, -0.0405, 0.4730), (-0.9862, -0.0300, 0.5205), (-0.9983, -0.0215, 0.5688), (-1.0028, -0.0172, 0.6189), (-1.0017, -0.0183, 0.6695), (-1.0000, -0.0200, 0.7200)], r=0.05, segs=8))
+group("oil_pump", ["pump_strainer", "pump_pickup", "pump_housing", "pump_backplate", "pump_window", "pump_rim", "pump_rotor_outer", "pump_rotor_inner", "pump_gear"])
+
+# ---------------- オイル・フィルタ ----------------
+flt_bracket = steel_dark(box(0.22, 0.2, 0.07, at=(1.7, -0.26, 1.52)))
+flt_base = steel_dark(cyl(0.22, 0.1, segs=24, at=(1.82, -0.32, 1.22)))
+flt_shell = filter_shell(cyl(0.2, 0.62, segs=24, at=(1.82, -0.32, 1.57)))
+flt_ring_top = chrome(pipe(0.222, 0.178, 0.044, segs=20, axis=y, at=(1.82, -0.32, 1.87)))
+flt_ring_bot = chrome(pipe(0.222, 0.178, 0.044, segs=20, axis=y, at=(1.82, -0.32, 1.27)))
+flt_paper = filter_paper(cyl(0.135, 0.44, segs=14, at=(1.82, -0.32, 1.55)))
+flt_tube = steel_dark(cyl(0.04, 0.46, segs=12, at=(1.82, -0.32, 1.55)))
+flt_cap_top = steel_dark(cyl(0.15, 0.035, segs=18, at=(1.82, -0.32, 1.77)))
+flt_cap_bot = steel_dark(cyl(0.15, 0.035, segs=18, at=(1.82, -0.32, 1.33)))
+group("oil_filter", ["flt_bracket", "flt_base", "flt_shell", "flt_ring_top", "flt_ring_bot", "flt_paper", "flt_tube", "flt_cap_top", "flt_cap_bot"])
+
+# ---------------- オイル・クーラ ----------------
+clr_core = aluminum(box(0.4, 0.2, 0.32, at=(1.82, -0.42, 0.88)))
+clr_fins = steel(box(0.022, 0.26, 0.4, at=[
+    (1.64, -0.42, 0.88), (1.70, -0.42, 0.88), (1.76, -0.42, 0.88), (1.82, -0.42, 0.88),
+    (1.88, -0.42, 0.88), (1.94, -0.42, 0.88), (2.00, -0.42, 0.88)
+  ]))
+clr_plate_l = steel_dark(box(0.045, 0.28, 0.42, at=(1.605, -0.42, 0.88)))
+clr_plate_r = steel_dark(box(0.045, 0.28, 0.42, at=(2.035, -0.42, 0.88)))
+clr_connector = steel_dark(box(0.12, 0.16, 0.12, at=(1.62, -0.34, 0.88)))
+group("oil_cooler", ["clr_core", "clr_fins", "clr_plate_l", "clr_plate_r", "clr_connector"])
+
+# ---------------- ブロック / ヘッド断面 ----------------
+shell_block_back = steel_dark(box(3.18, 0.1, 1.36, at=(0, 0.57, 1.3)))
+shell_block_l = steel_dark(box(0.1, 1.02, 1.36, at=(-1.6, 0.05, 1.3)))
+shell_block_r = steel_dark(box(0.1, 1.02, 1.36, at=(1.6, 0.05, 1.3)))
+shell_head_back = steel_dark(box(3.18, 0.1, 0.48, at=(0, 0.57, 2.2)))
+shell_head_l = steel_dark(box(0.1, 1.02, 0.48, at=(-1.6, 0.05, 2.2)))
+shell_head_r = steel_dark(box(0.1, 1.02, 0.48, at=(1.6, 0.05, 2.2)))
+shell_head_top = steel_dark(box(3.18, 0.3, 0.08, at=(0, 0.41, 2.46)))
+shell_edge_l = cast_iron(box(0.28, 0.9, 0.06, at=(-1.46, 0.03, 1.95)))
+shell_edge_r = cast_iron(box(0.28, 0.9, 0.06, at=(1.46, 0.03, 1.95)))
+group("engine_shell", [
+    "shell_block_back", "shell_block_l", "shell_block_r", "shell_head_back",
+    "shell_head_l", "shell_head_r", "shell_head_top", "shell_edge_l", "shell_edge_r"
+  ])
+
+# ---------------- クランクシャフト ----------------
+crank_shaft = steel_dark(cyl(0.055, 3.08, segs=16, axis=x, at=(0, 0, 1.04)))
+crank_web_0 = steel_dark(box(0.075, 0.17, 0.34, at=[(-1.15, 0, 1.02), (-0.95, 0, 1.02)]))
+crank_pin_0 = chrome(cyl(0.052, 0.2, segs=16, axis=x, at=(-1.05, 0, 1.17)))
+crank_web_1 = steel_dark(box(0.075, 0.17, 0.34, at=[(-0.45, 0, 1.06), (-0.25, 0, 1.06)]))
+crank_pin_1 = chrome(cyl(0.052, 0.2, segs=16, axis=x, at=(-0.35, 0, 0.91)))
+crank_web_2 = steel_dark(box(0.075, 0.17, 0.34, at=[(0.25, 0, 1.06), (0.45, 0, 1.06)]))
+crank_pin_2 = chrome(cyl(0.052, 0.2, segs=16, axis=x, at=(0.35, 0, 0.91)))
+crank_web_3 = steel_dark(box(0.075, 0.17, 0.34, at=[(0.95, 0, 1.02), (1.15, 0, 1.02)]))
+crank_pin_3 = chrome(cyl(0.052, 0.2, segs=16, axis=x, at=(1.05, 0, 1.17)))
+group("crankshaft/crank_rotating", [
+    "crank_shaft", "crank_web_0", "crank_pin_0", "crank_web_1", "crank_pin_1",
+    "crank_web_2", "crank_pin_2", "crank_web_3", "crank_pin_3"
+  ])
+crank_bearings = cast_iron(box(0.17, 0.34, 0.2, at=[
+    (-1.4, 0, 0.93), (-0.7, 0, 0.93), (0, 0, 0.93), (0.7, 0, 0.93), (1.4, 0, 0.93)
+  ]))
+crank_drive_gear = steel_dark(gear(10, module=0.025, h=0.06) | rot(90, 0, 0) | move(-1.0, -0.17, 1.04))
+group("crankshaft", ["crank_bearings", "crank_drive_gear"])
+
+# ---------------- シリンダ壁 / ピストン / コンロッド ----------------
+cylinder_liners = liner_shell(pipe(0.24, 0.228, 0.64, segs=20, at=[
+    (-1.05, 0, 1.58), (-0.35, 0, 1.58), (0.35, 0, 1.58), (1.05, 0, 1.58)
+  ]))
+
+piston_body_0 = aluminum(cyl(0.212, 0.26, segs=20, at=(-1.05, 0, 1.55)))
+piston_ring_0 = steel_dark(pipe(0.224, 0.2, 0.024, segs=16, at=[(-1.05, 0, 1.62), (-1.05, 0, 1.58)]))
+group("piston_0", ["piston_body_0", "piston_ring_0"])
+piston_body_1 = aluminum(cyl(0.212, 0.26, segs=20, at=(-0.35, 0, 1.55)))
+piston_ring_1 = steel_dark(pipe(0.224, 0.2, 0.024, segs=16, at=[(-0.35, 0, 1.62), (-0.35, 0, 1.58)]))
+group("piston_1", ["piston_body_1", "piston_ring_1"])
+piston_body_2 = aluminum(cyl(0.212, 0.26, segs=20, at=(0.35, 0, 1.55)))
+piston_ring_2 = steel_dark(pipe(0.224, 0.2, 0.024, segs=16, at=[(0.35, 0, 1.62), (0.35, 0, 1.58)]))
+group("piston_2", ["piston_body_2", "piston_ring_2"])
+piston_body_3 = aluminum(cyl(0.212, 0.26, segs=20, at=(1.05, 0, 1.55)))
+piston_ring_3 = steel_dark(pipe(0.224, 0.2, 0.024, segs=16, at=[(1.05, 0, 1.62), (1.05, 0, 1.58)]))
+group("piston_3", ["piston_body_3", "piston_ring_3"])
+
+rod_0 = steel(box(0.05, 0.045, 0.5, at=(-1.05, 0, 1.29)))
+rod_1 = steel(box(0.05, 0.045, 0.5, at=(-0.35, 0, 1.29)))
+rod_2 = steel(box(0.05, 0.045, 0.5, at=(0.35, 0, 1.29)))
+rod_3 = steel(box(0.05, 0.045, 0.5, at=(1.05, 0, 1.29)))
+
+# ---------------- カムシャフト + バルブ機構 ----------------
+cam_shaft = chrome(cyl(0.055, 3.0, segs=16, axis=x, at=(0, 0.12, 2.16)))
+cam_lobe_0 = chrome(cyl(0.085, 0.055, segs=14, axis=x, at=[(-1.17, 0.12, 2.16), (-0.93, 0.12, 2.16)]))
+cam_lobe_1 = chrome(cyl(0.085, 0.055, segs=14, axis=x, at=[(-0.47, 0.12, 2.16), (-0.23, 0.12, 2.16)]))
+cam_lobe_2 = chrome(cyl(0.085, 0.055, segs=14, axis=x, at=[(0.23, 0.12, 2.16), (0.47, 0.12, 2.16)]))
+cam_lobe_3 = chrome(cyl(0.085, 0.055, segs=14, axis=x, at=[(0.93, 0.12, 2.16), (1.17, 0.12, 2.16)]))
+group("camshaft/camshaft_group", ["cam_shaft", "cam_lobe_0", "cam_lobe_1", "cam_lobe_2", "cam_lobe_3"])
+
+def v_stem(vx) = chrome(cyl(0.02, 0.42, segs=10, at=(vx, -0.1, 2.1)))
+def v_head(vx) = chrome(cyl(0.07, 0.028, segs=16, at=(vx, -0.1, 1.895)))
+def v_retainer(vx) = steel_dark(cyl(0.05, 0.045, segs=12, at=(vx, -0.1, 2.335)))
+def v_spring(vx) = chrome(tube([
+    (vx + 0.052 * cos(2 * pi * 5 * i / 30), -0.1 + 0.052 * sin(2 * pi * 5 * i / 30), 2.155 + 0.15 * i / 30)
+    for i in range(31)
+  ], r=0.011, segs=6))
+
+v0_0_stem = v_stem(-1.17)
+v0_0_head = v_head(-1.17)
+v0_0_spring = v_spring(-1.17)
+v0_0_retainer = v_retainer(-1.17)
+group("camshaft/valve_0_0", ["v0_0_stem", "v0_0_head", "v0_0_spring", "v0_0_retainer"])
+v0_1_stem = v_stem(-0.93)
+v0_1_head = v_head(-0.93)
+v0_1_spring = v_spring(-0.93)
+v0_1_retainer = v_retainer(-0.93)
+group("camshaft/valve_0_1", ["v0_1_stem", "v0_1_head", "v0_1_spring", "v0_1_retainer"])
+
+v1_0_stem = v_stem(-0.47)
+v1_0_head = v_head(-0.47)
+v1_0_spring = v_spring(-0.47)
+v1_0_retainer = v_retainer(-0.47)
+group("camshaft/valve_1_0", ["v1_0_stem", "v1_0_head", "v1_0_spring", "v1_0_retainer"])
+v1_1_stem = v_stem(-0.23)
+v1_1_head = v_head(-0.23)
+v1_1_spring = v_spring(-0.23)
+v1_1_retainer = v_retainer(-0.23)
+group("camshaft/valve_1_1", ["v1_1_stem", "v1_1_head", "v1_1_spring", "v1_1_retainer"])
+
+v2_0_stem = v_stem(0.23)
+v2_0_head = v_head(0.23)
+v2_0_spring = v_spring(0.23)
+v2_0_retainer = v_retainer(0.23)
+group("camshaft/valve_2_0", ["v2_0_stem", "v2_0_head", "v2_0_spring", "v2_0_retainer"])
+v2_1_stem = v_stem(0.47)
+v2_1_head = v_head(0.47)
+v2_1_spring = v_spring(0.47)
+v2_1_retainer = v_retainer(0.47)
+group("camshaft/valve_2_1", ["v2_1_stem", "v2_1_head", "v2_1_spring", "v2_1_retainer"])
+
+v3_0_stem = v_stem(0.93)
+v3_0_head = v_head(0.93)
+v3_0_spring = v_spring(0.93)
+v3_0_retainer = v_retainer(0.93)
+group("camshaft/valve_3_0", ["v3_0_stem", "v3_0_head", "v3_0_spring", "v3_0_retainer"])
+v3_1_stem = v_stem(1.17)
+v3_1_head = v_head(1.17)
+v3_1_spring = v_spring(1.17)
+v3_1_retainer = v_retainer(1.17)
+group("camshaft/valve_3_1", ["v3_1_stem", "v3_1_head", "v3_1_spring", "v3_1_retainer"])
+
+
+# ---------------- 主油道（加圧ライン）と各ブランチ ----------------
+gal_pump_filter = oil_mat(tube([(-0.7400, -0.3600, 0.9800), (-0.5586, -0.3832, 1.0018), (-0.3771, -0.4056, 1.0232), (-0.1944, -0.4202, 1.0404), (-0.0106, -0.4239, 1.0517), (0.1734, -0.4241, 1.0611), (0.3573, -0.4228, 1.0697), (0.5414, -0.4208, 1.0776), (0.7253, -0.4181, 1.0837), (0.9095, -0.4143, 1.0871), (1.0935, -0.4092, 1.0907), (1.2774, -0.4014, 1.0983), (1.4595, -0.3852, 1.1194), (1.6399, -0.3629, 1.1493), (1.8200, -0.3400, 1.1800)], r=0.042, segs=8))
+gal_filter_cooler = oil_mat(tube([(1.8200, -0.3200, 1.1800), (1.8381, -0.3318, 1.1575), (1.8569, -0.3437, 1.1357), (1.8747, -0.3556, 1.1130), (1.8887, -0.3672, 1.0878), (1.8822, -0.3744, 1.0594), (1.8627, -0.3769, 1.0353), (1.8411, -0.3783, 1.0129), (1.8200, -0.3800, 0.9900)], r=0.038, segs=8))
+gal_cooler_main = oil_mat(tube([(1.8200, -0.3600, 0.7400), (1.7688, -0.3509, 0.7525), (1.7176, -0.3422, 0.7649), (1.6663, -0.3334, 0.7772), (1.6151, -0.3245, 0.7897), (1.5641, -0.3149, 0.8024), (1.5136, -0.3039, 0.8159), (1.4692, -0.2822, 0.8342), (1.4500, -0.2400, 0.8600)], r=0.04, segs=8))
+gal_main = oil_mat(tube([(1.4500, -0.2300, 0.8600), (1.2084, -0.2281, 0.8600), (0.9667, -0.2262, 0.8600), (0.7250, -0.2243, 0.8600), (0.4833, -0.2224, 0.8600), (0.2416, -0.2209, 0.8600), (-0.0000, -0.2200, 0.8600), (-0.2416, -0.2209, 0.8600), (-0.4833, -0.2224, 0.8600), (-0.7250, -0.2243, 0.8600), (-0.9667, -0.2262, 0.8600), (-1.2084, -0.2281, 0.8600), (-1.4500, -0.2300, 0.8600)], r=0.05, segs=8))
+gal_head = oil_mat(tube([(-1.4200, -0.0600, 2.1200), (-1.2190, -0.0480, 2.1557), (-1.0180, -0.0358, 2.1916), (-0.8165, -0.0248, 2.2248), (-0.6134, -0.0185, 2.2465), (-0.4090, -0.0180, 2.2547), (-0.2045, -0.0190, 2.2586), (0.0000, -0.0200, 2.2600), (0.2045, -0.0190, 2.2586), (0.4090, -0.0180, 2.2547), (0.6134, -0.0185, 2.2465), (0.8165, -0.0248, 2.2248), (1.0180, -0.0358, 2.1916), (1.2190, -0.0480, 2.1557), (1.4200, -0.0600, 2.1200)], r=0.035, segs=8))
+gal_bearing_0 = oil_mat(tube([(-1.4000, -0.2200, 0.8600), (-1.4000, -0.1960, 0.8885), (-1.4000, -0.1720, 0.9170), (-1.4000, -0.1465, 0.9442), (-1.4000, -0.1163, 0.9658), (-1.4000, -0.0832, 0.9831), (-1.4000, -0.0500, 1.0000)], r=0.03, segs=8))
+gal_bearing_1 = oil_mat(tube([(-0.7000, -0.2200, 0.8600), (-0.7000, -0.1960, 0.8885), (-0.7000, -0.1720, 0.9170), (-0.7000, -0.1465, 0.9442), (-0.7000, -0.1163, 0.9658), (-0.7000, -0.0832, 0.9831), (-0.7000, -0.0500, 1.0000)], r=0.03, segs=8))
+gal_bearing_2 = oil_mat(tube([(0.0000, -0.2200, 0.8600), (0.0000, -0.1960, 0.8885), (0.0000, -0.1720, 0.9170), (0.0000, -0.1465, 0.9442), (0.0000, -0.1163, 0.9658), (0.0000, -0.0832, 0.9831), (0.0000, -0.0500, 1.0000)], r=0.03, segs=8))
+gal_bearing_3 = oil_mat(tube([(0.7000, -0.2200, 0.8600), (0.7000, -0.1960, 0.8885), (0.7000, -0.1720, 0.9170), (0.7000, -0.1465, 0.9442), (0.7000, -0.1163, 0.9658), (0.7000, -0.0832, 0.9831), (0.7000, -0.0500, 1.0000)], r=0.03, segs=8))
+gal_bearing_4 = oil_mat(tube([(1.4000, -0.2200, 0.8600), (1.4000, -0.1960, 0.8885), (1.4000, -0.1720, 0.9170), (1.4000, -0.1465, 0.9442), (1.4000, -0.1163, 0.9658), (1.4000, -0.0832, 0.9831), (1.4000, -0.0500, 1.0000)], r=0.03, segs=8))
+gal_riser_l = oil_mat(tube([(-1.4500, -0.2300, 0.8600), (-1.4671, -0.2091, 0.9852), (-1.4846, -0.1882, 1.1103), (-1.4974, -0.1686, 1.2362), (-1.4990, -0.1528, 1.3631), (-1.4927, -0.1399, 1.4904), (-1.4840, -0.1279, 1.6176), (-1.4739, -0.1159, 1.7447), (-1.4627, -0.1032, 1.8717), (-1.4464, -0.0852, 1.9973), (-1.4200, -0.0600, 2.1200)], r=0.04, segs=8))
+gal_riser_r = oil_mat(tube([(1.4500, -0.2300, 0.8600), (1.4671, -0.2091, 0.9852), (1.4846, -0.1882, 1.1103), (1.4974, -0.1686, 1.2362), (1.4990, -0.1528, 1.3631), (1.4927, -0.1399, 1.4904), (1.4840, -0.1279, 1.6176), (1.4739, -0.1159, 1.7447), (1.4627, -0.1032, 1.8717), (1.4464, -0.0852, 1.9973), (1.4200, -0.0600, 2.1200)], r=0.04, segs=8))
+gal_nozzle_0 = oil_mat(tube([(-1.0500, -0.0300, 2.2500), (-1.0500, -0.0496, 2.2319), (-1.0500, -0.0689, 2.2134), (-1.0500, -0.0849, 2.1921), (-1.0500, -0.0972, 2.1684), (-1.0500, -0.1086, 2.1442), (-1.0500, -0.1200, 2.1200)], r=0.018, segs=8))
+gal_nozzle_1 = oil_mat(tube([(-0.3500, -0.0300, 2.2500), (-0.3500, -0.0496, 2.2319), (-0.3500, -0.0689, 2.2134), (-0.3500, -0.0849, 2.1921), (-0.3500, -0.0972, 2.1684), (-0.3500, -0.1086, 2.1442), (-0.3500, -0.1200, 2.1200)], r=0.018, segs=8))
+gal_nozzle_2 = oil_mat(tube([(0.3500, -0.0300, 2.2500), (0.3500, -0.0496, 2.2319), (0.3500, -0.0689, 2.2134), (0.3500, -0.0849, 2.1921), (0.3500, -0.0972, 2.1684), (0.3500, -0.1086, 2.1442), (0.3500, -0.1200, 2.1200)], r=0.018, segs=8))
+gal_nozzle_3 = oil_mat(tube([(1.0500, -0.0300, 2.2500), (1.0500, -0.0496, 2.2319), (1.0500, -0.0689, 2.2134), (1.0500, -0.0849, 2.1921), (1.0500, -0.0972, 2.1684), (1.0500, -0.1086, 2.1442), (1.0500, -0.1200, 2.1200)], r=0.018, segs=8))
+ret_l = oil_mat(tube([(-1.3600, -0.0400, 2.0200), (-1.3403, -0.0987, 1.8883), (-1.3209, -0.1587, 1.7571), (-1.3006, -0.2156, 1.6246), (-1.2781, -0.2632, 1.4890), (-1.2540, -0.2953, 1.3491), (-1.2284, -0.3181, 1.2077), (-1.1981, -0.3344, 1.0663), (-1.1534, -0.3433, 0.9282), (-1.0895, -0.3401, 0.7976), (-1.0239, -0.3221, 0.6691), (-0.9779, -0.2699, 0.5419), (-0.9400, -0.2000, 0.4200)], r=0.042, segs=8))
+ret_r = oil_mat(tube([(1.3600, -0.0400, 2.0200), (1.3403, -0.0987, 1.8883), (1.3209, -0.1587, 1.7571), (1.3006, -0.2156, 1.6246), (1.2781, -0.2632, 1.4890), (1.2540, -0.2953, 1.3491), (1.2284, -0.3181, 1.2077), (1.1981, -0.3344, 1.0663), (1.1534, -0.3433, 0.9282), (1.0895, -0.3401, 0.7976), (1.0239, -0.3221, 0.6691), (0.9779, -0.2699, 0.5419), (0.9400, -0.2000, 0.4200)], r=0.042, segs=8))
+group("oil_gallery", [
+    "gal_pump_filter", "gal_filter_cooler", "gal_cooler_main", "gal_main", "gal_head",
+    "gal_bearing_0", "gal_bearing_1", "gal_bearing_2", "gal_bearing_3", "gal_bearing_4",
+    "gal_riser_l", "gal_riser_r",
+    "gal_nozzle_0", "gal_nozzle_1", "gal_nozzle_2", "gal_nozzle_3"
+  ])
+
+# ---------------- 重力還油通路（ヘッド両端 → パン） ----------------
+group("oil_return", ["ret_l", "ret_r"])
+
+# ---------------- 計器パネル（右：油圧計 + 警告灯）の背板 / 支持アーム ----------------
+panel_right_plate = plastic(box(1.12, 0.06, 0.68) | rot(0, 0, 19.48) | move(2.4316, -0.3682, 1.88))
+panel_right_arm = steel_dark(box(0.95, 0.05, 0.05) | rot(0, 0, 19.48) | move(1.92, -0.36, 1.76))
+
+# ---------------- 計器パネル（左：粘度・働き）の背板 / 支持アーム ----------------
+panel_left_plate = plastic(box(1.3, 0.06, 1.5) | rot(0, 0, 19.48) | move(-2.3184, -0.3682, 1.45))
+panel_left_arm = steel_dark(box(0.42, 0.05, 0.05) | rot(0, 0, 19.48) | move(-1.76, -0.33, 1.15))

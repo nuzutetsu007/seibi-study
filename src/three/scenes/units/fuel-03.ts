@@ -6,27 +6,24 @@
  *  → インジェクタ（噴射ノズル）→ シリンダ内へ霧状噴射 → 高圧縮空気で自然着火（圧縮着火）
  *  ECU がレール圧力とインジェクタを電子制御（噴射時期・噴射量・噴射圧力、多段噴射）。
  */
-import * as THREE from 'three';
 import {
   PALETTE,
-  createBoxMesh,
-  createContainer,
-  createCylinderMesh,
   createFlow,
   createGauge,
   createMaterials,
   createPlate,
-  createPlatform,
   defineScene,
   disposeMaterials,
   disposeObject,
+  lerp,
+  loadScultaModel,
   setPartId,
   type FlowHandle,
   type SceneDefinition,
   type SceneInstance,
   type SceneParams,
 } from '../../kit';
-import { bool, clamp, clamp01, createCylinder, createPipeRun, createSpray, num } from './fuel-b';
+import { bool, clamp, clamp01, createFlash, createSpray, num } from './fuel-b';
 
 const scene: SceneDefinition = defineScene({
   id: 'fuel-03',
@@ -193,275 +190,113 @@ const scene: SceneDefinition = defineScene({
     },
   ],
 
-  build(): SceneInstance {
+  async build(ctx): Promise<SceneInstance> {
     const mats = createMaterials();
-    const root = new THREE.Group();
-    root.name = 'fuel-03-root';
 
-    root.add(createPlatform({ width: 6.8, depth: 3.6 }));
-
-    /* ---------------- 軽油タンク ---------------- */
-    const tank = createContainer({
-      shape: 'tank',
-      width: 0.78,
-      height: 0.62,
-      depth: 0.52,
-      shellMaterial: mats.steelDark,
-      liquidColor: PALETTE.fuel,
-      level: 0.7,
-      name: 'f03-tank',
+    /* ---------------- Sculta モデル：タンク / フィルタ / ポンプ / レール / ノズル / 燃焼室 ---------------- */
+    const model = await loadScultaModel('fuel-03', {
+      mats,
+      rootName: 'fuel-03-root',
+      bindings: {
+        tank_liquid: { pivot: [-2.55, 0.025, -0.5], noPartId: true },
+        plunger_a: { partId: 'f03-pump', pivot: [-0.86, 0.73, -0.72] },
+        plunger_b: { partId: 'f03-pump', pivot: [-0.58, 0.73, -0.72] },
+        pump_pulley: { partId: 'f03-pump', pivot: [-0.72, 0.34, -0.47] },
+        f03_piston: { partId: 'f03-chamber', pivot: [1.62, 0.53, 0.12] },
+      },
+      hotspots: ctx.hotspots,
     });
-    tank.group.position.set(-2.55, 0, -0.5);
-    setPartId(tank.group, 'f03-supply');
-    root.add(tank.group);
-    const tankCap = createCylinderMesh(0.075, 0.075, 0.07, mats.copper, {
-      radialSegments: 12,
-      position: [-2.3, 0.65, -0.5],
-      name: 'f03-tank-cap',
+    const root = model.root;
+
+    const tankLiquid = model.find('tank_liquid');
+    const plungerA = model.find('plunger_a');
+    const plungerB = model.find('plunger_b');
+    const pumpPulley = model.find('pump_pulley');
+    const piston = model.find('f03_piston');
+
+    /* タンク液面（固定 70%） */
+    tankLiquid.scale.set(1, 0.62 * 0.9 * 0.7, 1);
+
+    /* ---------------- 燃焼室の噴霧着火フレーム（動的発光 → three.js） ---------------- */
+    const flame = createFlash({
+      color: PALETTE.hot,
+      radius: 0.24 * 0.62,
+      intensity: 1.25,
+      opacity: 0.9,
+      name: 'f03-flame',
     });
-    setPartId(tankCap, 'f03-supply');
-    root.add(tankCap);
+    root.add(flame.mesh);
 
-    /* ---------------- 燃料フィルタ ---------------- */
-    const filterGroup = new THREE.Group();
-    filterGroup.name = 'f03-filter';
-    filterGroup.position.set(-1.72, 0, -0.5);
-    filterGroup.add(
-      createCylinderMesh(0.17, 0.2, 0.14, mats.steelDark, {
-        radialSegments: 16,
-        position: [0, 0.07, 0],
-        name: 'filter-base',
-      }),
-    );
-    filterGroup.add(
-      createCylinderMesh(0.14, 0.14, 0.4, mats.glass, {
-        radialSegments: 16,
-        position: [0, 0.34, 0],
-        name: 'filter-shell',
-      }),
-    );
-    filterGroup.add(
-      createCylinderMesh(0.112, 0.112, 0.36, mats.oil, {
-        radialSegments: 12,
-        position: [0, 0.34, 0],
-        name: 'filter-element',
-      }),
-    );
-    filterGroup.add(
-      createCylinderMesh(0.17, 0.17, 0.08, mats.steel, {
-        radialSegments: 16,
-        position: [0, 0.58, 0],
-        name: 'filter-cap',
-      }),
-    );
-    setPartId(filterGroup, 'f03-supply');
-    root.add(filterGroup);
-
-    /* ---------------- 噴射ポンプ（高圧ポンプ + ガバナ） ---------------- */
-    const pump = new THREE.Group();
-    pump.name = 'f03-pump';
-    pump.position.set(-0.72, 0, -0.72);
-    pump.add(
-      createBoxMesh([0.62, 0.14, 0.54], mats.steelDark, { position: [0, 0.07, 0], name: 'pump-base' }),
-    );
-    pump.add(createBoxMesh([0.5, 0.42, 0.42], mats.steel, { position: [0, 0.35, 0], name: 'pump-body' }));
-    pump.add(
-      createBoxMesh([0.54, 0.1, 0.44], mats.steelDark, { position: [0, 0.61, 0], name: 'pump-head' }),
-    );
-    const PLUNGER_BASE_Y = 0.73;
-    const plungerA = createCylinderMesh(0.05, 0.05, 0.18, mats.chrome, {
-      radialSegments: 12,
-      position: [-0.14, PLUNGER_BASE_Y, 0],
-      name: 'plunger-a',
-    });
-    const plungerB = createCylinderMesh(0.05, 0.05, 0.18, mats.chrome, {
-      radialSegments: 12,
-      position: [0.14, PLUNGER_BASE_Y, 0],
-      name: 'plunger-b',
-    });
-    pump.add(plungerA);
-    pump.add(plungerB);
-    // ガバナ（調速機）
-    pump.add(createBoxMesh([0.16, 0.2, 0.2], mats.copper, { position: [0.34, 0.42, 0], name: 'governor' }));
-    const pumpPulley = new THREE.Group();
-    pumpPulley.name = 'pump-pulley';
-    pumpPulley.position.set(0, 0.34, 0.25);
-    pumpPulley.add(
-      createCylinderMesh(0.16, 0.16, 0.07, mats.steelDark, {
-        radialSegments: 18,
-        rotation: [Math.PI / 2, 0, 0],
-        name: 'pulley',
-      }),
-    );
-    pumpPulley.add(
-      createBoxMesh([0.09, 0.1, 0.05], mats.copper, { position: [0.09, 0.06, 0.03], name: 'pulley-mark' }),
-    );
-    pump.add(pumpPulley);
-    setPartId(pump, 'f03-pump');
-    root.add(pump);
-
-    /* ---------------- コモンレール（蓄圧管） ---------------- */
-    const rail = new THREE.Group();
-    rail.name = 'f03-rail';
-    rail.position.set(0.18, 1.14, -0.62);
-    rail.add(
-      createCylinderMesh(0.085, 0.085, 1.7, mats.steel, {
-        radialSegments: 16,
-        rotation: [0, 0, Math.PI / 2],
-        name: 'rail-tube',
-      }),
-    );
-    rail.add(
-      createCylinderMesh(0.1, 0.1, 0.07, mats.steelDark, {
-        radialSegments: 16,
-        rotation: [0, 0, Math.PI / 2],
-        position: [-0.87, 0, 0],
-        name: 'rail-cap-l',
-      }),
-    );
-    rail.add(
-      createCylinderMesh(0.1, 0.1, 0.07, mats.steelDark, {
-        radialSegments: 16,
-        rotation: [0, 0, Math.PI / 2],
-        position: [0.87, 0, 0],
-        name: 'rail-cap-r',
-      }),
-    );
-    rail.add(
-      createCylinderMesh(0.055, 0.055, 0.16, mats.copper, {
-        radialSegments: 12,
-        position: [-0.88, 0.14, 0],
-        name: 'rail-sensor',
-      }),
-    );
-    rail.add(
-      createBoxMesh([0.09, 1.06, 0.09], mats.steelDark, { position: [-0.55, -0.6, 0], name: 'rail-support-l' }),
-    );
-    rail.add(
-      createBoxMesh([0.09, 1.06, 0.09], mats.steelDark, { position: [0.55, -0.6, 0], name: 'rail-support-r' }),
-    );
-    setPartId(rail, 'f03-rail');
-    root.add(rail);
-
-    /* ---------------- 燃焼室（シリンダ剖面） ---------------- */
-    const cyl = createCylinder(mats, {
-      bore: 0.24,
-      height: 0.56,
-      stroke: 0.2,
-      pistonHeight: 0.14,
-      clearance: 0.1,
-      name: 'f03-cyl',
-    });
-    cyl.group.position.set(1.62, 0.34, 0.12);
-    setPartId(cyl.parts, 'f03-chamber');
-    root.add(cyl.group);
-    const cylBase = createCylinderMesh(0.32, 0.36, 0.34, mats.castIron, {
-      radialSegments: 18,
-      position: [1.62, 0.17, 0.12],
-      name: 'f03-cyl-base',
-    });
-    setPartId(cylBase, 'f03-chamber');
-    root.add(cylBase);
-
-    /* ---------------- 噴射ノズル（インジェクタ） ---------------- */
-    const nozzle = new THREE.Group();
-    nozzle.name = 'f03-nozzle';
-    nozzle.position.set(1.62, 0.97, 0.12);
-    nozzle.add(
-      createCylinderMesh(0.085, 0.085, 0.26, mats.steel, {
-        radialSegments: 14,
-        position: [0, 0.13, 0],
-        name: 'injector-body',
-      }),
-    );
-    nozzle.add(
-      createCylinderMesh(0.05, 0.05, 0.09, mats.steelDark, {
-        radialSegments: 12,
-        position: [0, 0.3, 0],
-        name: 'injector-connector',
-      }),
-    );
-    nozzle.add(
-      createCylinderMesh(0.055, 0.028, 0.14, mats.chrome, {
-        radialSegments: 12,
-        position: [0, -0.07, 0],
-        name: 'injector-tip',
-      }),
-    );
-    nozzle.add(
-      createBoxMesh([0.22, 0.05, 0.16], mats.steelDark, { position: [0, 0.02, 0], name: 'injector-clamp' }),
-    );
-    setPartId(nozzle, 'f03-nozzle');
-    root.add(nozzle);
-
-    /* ---------------- 管路（低圧管 / 高圧管） ---------------- */
+    /* ---------------- 管路の燃料の流れ粒子 ---------------- */
     const flows: FlowHandle[] = [];
-    const addFlow = (handle: { flow: FlowHandle | null }): void => {
-      if (handle.flow) flows.push(handle.flow);
+    const addFlow = (
+      paths: [number, number, number][][],
+      color: number,
+      count: number,
+      size: number,
+      partId: string,
+    ): void => {
+      const flow = createFlow({ paths, color, count, size, speed: 0.4 });
+      setPartId(flow.group, partId);
+      root.add(flow.group);
+      flows.push(flow);
     };
 
-    const hpPipe = createPipeRun({
-      points: [
-        [0.9, 1.14, -0.62],
-        [1.26, 1.33, -0.42],
-        [1.62, 1.37, 0.02],
-        [1.62, 1.29, 0.12],
+    addFlow(
+      [
+        [
+          [0.9, 1.14, -0.62],
+          [1.26, 1.33, -0.42],
+          [1.62, 1.37, 0.02],
+          [1.62, 1.29, 0.12],
+        ],
       ],
-      radius: 0.026,
-      material: mats.steel,
-      flow: { color: 0xf2d06a, count: 10, size: 0.05, speed: 0.5 },
-      name: 'f03-hp-pipe',
-    });
-    setPartId(hpPipe.group, 'f03-pipe');
-    root.add(hpPipe.group);
-    addFlow(hpPipe);
-
-    const lpPipeA = createPipeRun({
-      points: [
-        [-2.16, 0.2, -0.5],
-        [-1.96, 0.34, -0.5],
-        [-1.78, 0.62, -0.5],
+      0xf2d06a,
+      10,
+      0.05,
+      'f03-pipe',
+    );
+    addFlow(
+      [
+        [
+          [-2.16, 0.2, -0.5],
+          [-1.96, 0.34, -0.5],
+          [-1.78, 0.62, -0.5],
+        ],
       ],
-      radius: 0.028,
-      material: mats.steelDark,
-      flow: { color: 0xf2d06a, count: 6, size: 0.05, speed: 0.25 },
-      name: 'f03-lp-pipe-a',
-    });
-    setPartId(lpPipeA.group, 'f03-supply');
-    root.add(lpPipeA.group);
-    addFlow(lpPipeA);
-
-    const lpPipeB = createPipeRun({
-      points: [
-        [-1.58, 0.24, -0.5],
-        [-1.32, 0.3, -0.6],
-        [-1.02, 0.36, -0.72],
+      0xf2d06a,
+      6,
+      0.05,
+      'f03-supply',
+    );
+    addFlow(
+      [
+        [
+          [-1.58, 0.24, -0.5],
+          [-1.32, 0.3, -0.6],
+          [-1.02, 0.36, -0.72],
+        ],
       ],
-      radius: 0.028,
-      material: mats.steelDark,
-      flow: { color: 0xf2d06a, count: 6, size: 0.05, speed: 0.25 },
-      name: 'f03-lp-pipe-b',
-    });
-    setPartId(lpPipeB.group, 'f03-pump');
-    root.add(lpPipeB.group);
-    addFlow(lpPipeB);
-
-    const feedPipe = createPipeRun({
-      points: [
-        [-0.92, 0.6, -0.72],
-        [-0.96, 0.95, -0.68],
-        [-0.68, 1.14, -0.62],
+      0xf2d06a,
+      6,
+      0.05,
+      'f03-pump',
+    );
+    addFlow(
+      [
+        [
+          [-0.92, 0.6, -0.72],
+          [-0.96, 0.95, -0.68],
+          [-0.68, 1.14, -0.62],
+        ],
       ],
-      radius: 0.032,
-      material: mats.steel,
-      flow: { color: 0xf2d06a, count: 8, size: 0.055, speed: 0.35 },
-      name: 'f03-feed-pipe',
-    });
-    setPartId(feedPipe.group, 'f03-pump');
-    root.add(feedPipe.group);
-    addFlow(feedPipe);
+      0xf2d06a,
+      8,
+      0.055,
+      'f03-pump',
+    );
 
-    /* ---------------- 喷射雾化粒子 + 遅れ噴射の黒煙 ---------------- */
+    /* ---------------- 噴射霧化粒子 + 遅れ噴射の黒煙 ---------------- */
     const spray = createSpray({
       origin: [1.62, 0.88, 0.12],
       direction: [0, -1, 0],
@@ -523,6 +358,12 @@ const scene: SceneDefinition = defineScene({
     root.add(plate.group);
 
     /* ---------------- 帧更新 ---------------- */
+    const CYL_Y = 0.34; // シリンダ・グループの基準高さ（root 座標）
+    const CYL_HEIGHT = 0.56;
+    const CYL_CLEARANCE = 0.1;
+    const CYL_STROKE = 0.2;
+    const PISTON_H = 0.14;
+    const PLUNGER_BASE_Y = 0.73;
     let cyclePhase = 0; // 0..1 = 1 サイクル（720° = 2 回転）
     let lastState = '';
 
@@ -538,7 +379,10 @@ const scene: SceneDefinition = defineScene({
       const crankRev = cyclePhase * 2;
 
       // ピストン：上死点は cycle = 0 と 0.5
-      cyl.setStroke(0.5 + 0.5 * Math.cos(4 * Math.PI * cyclePhase));
+      const strokeT = 0.5 + 0.5 * Math.cos(4 * Math.PI * cyclePhase);
+      const crownY = lerp(CYL_HEIGHT - CYL_CLEARANCE - CYL_STROKE, CYL_HEIGHT - CYL_CLEARANCE, clamp01(strokeT));
+      piston.position.y = CYL_Y + crownY - PISTON_H / 2;
+      const chamberY = CYL_Y + (crownY + CYL_HEIGHT) / 2;
 
       // プランジャ ＋ ポンププーリ
       plungerA.position.y = PLUNGER_BASE_Y + 0.025 * Math.sin(2 * Math.PI * crankRev);
@@ -571,8 +415,8 @@ const scene: SceneDefinition = defineScene({
       const flicker = 0.68 + 0.32 * Math.sin(elapsed * 46);
       const flameT =
         burn * (inj > 0.02 ? 1 : 0) * (late ? 0.45 : 1) * (early ? knockLevel * flicker + (1 - knockLevel) : 1);
-      cyl.setFlame(flameT);
-      if (cyl.flame) cyl.flame.mesh.position.x = knockLevel * 0.016 * Math.sin(elapsed * 52);
+      flame.set(flameT);
+      flame.mesh.position.set(1.62 + knockLevel * 0.016 * Math.sin(elapsed * 52), chamberY, 0.12);
 
       smoke.setVisible(late);
       smoke.update(elapsed, 1);
@@ -627,6 +471,7 @@ const scene: SceneDefinition = defineScene({
         for (const flow of flows) flow.dispose();
         smoke.dispose();
         spray.dispose();
+        flame.material.dispose();
         gauge.dispose();
         plate.dispose();
         disposeMaterials(mats);

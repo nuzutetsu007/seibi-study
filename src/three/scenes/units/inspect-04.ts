@@ -6,7 +6,6 @@
  */
 import * as THREE from 'three';
 import {
-  createBackWall,
   createFlow,
   createGauge,
   createMaterials,
@@ -14,18 +13,16 @@ import {
   defineScene,
   disposeMaterials,
   disposeObject,
+  loadScultaModel,
+  type SceneBuildContext,
   type SceneDefinition,
   type SceneInstance,
   type SceneParams,
 } from '../../kit';
-import { approach, createFocusRing, createInspectionFloor } from './inspect-b/common';
-import {
-  createAlignmentStation,
-  createCompressionStation,
-  createElectricalStation,
-  createExhaustStation,
-  createTireStation,
-} from './inspect-b/inspectionEquipment';
+import { approach, createFocusRing } from './inspect-b/common';
+
+/** コンプレッション・ゲージ工位の曲轴皮带轮枢轴（与模型一致） */
+const PULLEY_PIVOT: [number, number, number] = [-3.06, 0.81, 0];
 
 const STATION_X = {
   compression: -3.5,
@@ -237,45 +234,38 @@ const scene: SceneDefinition = defineScene({
     },
   ],
 
-  build(): SceneInstance {
+  async build(ctx: SceneBuildContext): Promise<SceneInstance> {
     const mats = createMaterials();
-    const root = new THREE.Group();
-    root.name = 'inspect-04-root';
+    /** 背墙材质（Sculta 材质名 inspection_wall） */
+    const wallMat = new THREE.MeshStandardMaterial({
+      color: 0x1a222d,
+      metalness: 0.1,
+      roughness: 0.9,
+    });
 
-    /* ---------------- 地面 / 背墙 / 各工位 ---------------- */
-    root.add(
-      createInspectionFloor(mats, {
-        width: 9.4,
-        depth: 4.6,
-        stations: Object.values(STATION_X),
-        laneZ: 1.3,
-        padWidth: 1.5,
-        padDepth: 1.5,
-      }),
-    );
-    root.add(createBackWall({ width: 9.4, height: 3.0, position: [0, 1.5, -2.15] }));
+    /* ---------------- Sculta 模型：検査線 + 5 个检查仪器工位 ---------------- */
+    const model = await loadScultaModel('inspect-04', {
+      mats,
+      rootName: 'inspect-04-root',
+      materials: { inspection_wall: wallMat },
+      autoBindHotspots: false,
+      bindings: {
+        compression_gauge: 'compression-gauge',
+        compression_pulley: { pivot: PULLEY_PIVOT, noPartId: true },
+        tire_pressure_gauge: 'tire-gauge',
+        tread_gauge: 'tread-gauge',
+        alignment_sensor: 'alignment-tester',
+        exhaust_analyzer: 'exhaust-analyzer',
+        hydrometer: 'hydrometer',
+        circuit_tester: 'circuit-tester',
+        coolant_tester: 'coolant-tester',
+      },
+      hotspots: ctx.hotspots,
+    });
+    const root = model.root;
+    const pulley = model.find('compression_pulley');
 
-    const compression = createCompressionStation(mats);
-    compression.group.position.set(STATION_X.compression, 0, 0);
-    root.add(compression.group);
-
-    const tire = createTireStation(mats);
-    tire.position.set(STATION_X.tire, 0, 0);
-    root.add(tire);
-
-    const alignment = createAlignmentStation(mats);
-    alignment.position.set(STATION_X.alignment, 0, 0);
-    root.add(alignment);
-
-    const exhaust = createExhaustStation(mats);
-    exhaust.position.set(STATION_X.exhaust, 0, 0);
-    root.add(exhaust);
-
-    const electrical = createElectricalStation(mats);
-    electrical.group.position.set(STATION_X.electrical, 0, -0.55);
-    root.add(electrical.group);
-
-    /* ---------------- 仪表 / 说明板（挂在背墙上，朝 +z） ---------------- */
+    /* ---------------- 仪表 / 说明板（挂在背墙上，朝 +z；CanvasTexture，动态） ---------------- */
     const compressionGauge = createGauge({
       title: '圧縮圧力',
       unit: 'kPa',
@@ -357,7 +347,7 @@ const scene: SceneDefinition = defineScene({
     });
     root.add(infoPlate.group);
 
-    /* ---------------- 尾气流动 + 工位聚焦环 ---------------- */
+    /* ---------------- 尾气流动（Points）+ 工位聚焦环（发光圆环） ---------------- */
     const exhaustFlow = createFlow({
       paths: [
         [
@@ -400,17 +390,13 @@ const scene: SceneDefinition = defineScene({
 
       // 起动机带动发动机（皮带轮转动）
       if (test) phase += dt * 7;
-      compression.pulley.rotation.x = phase;
+      pulley.rotation.x = phase;
 
       exhaustFlow.setVisible(test);
       if (test) exhaustFlow.update(elapsed, 0.5);
 
       // 聚焦环
-      focusRing.position.set(
-        STATION_X[device],
-        0.035,
-        device === 'electrical' ? -0.55 : 0,
-      );
+      focusRing.position.set(STATION_X[device], 0.035, device === 'electrical' ? -0.55 : 0);
       focusRing.scale.setScalar(1 + 0.05 * Math.sin(elapsed * 3));
 
       // 说明板只在仪器切换时重绘

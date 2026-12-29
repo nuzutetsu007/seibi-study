@@ -1,0 +1,123 @@
+# fuel-01 燃料供給装置の基礎（ガソリン）— Sculta-Pipe
+# 坐标约定：sculta x = three.x, sculta y = -three.z, sculta z = three.y（单位：米）
+# 动态件：タンク液面（底部 pivot 缩放）、ポンプ・インペラ（pivot 回転）、
+#         スロットル・バルブ（pivot 回転）由 three.js 驱动。
+
+def st(x) = x | mat("steel", color=(0.604, 0.651, 0.698), metallic=0.85, roughness=0.35)
+def sd(x) = x | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+def al(x) = x | mat("aluminum", color=(0.761, 0.792, 0.827), metallic=0.9, roughness=0.28)
+def ch(x) = x | mat("chrome", color=(0.875, 0.902, 0.933), metallic=0.95, roughness=0.15)
+def cu(x) = x | mat("copper", color=(0.753, 0.478, 0.227), metallic=0.9, roughness=0.35)
+def gk(x) = x | mat("glass", color=(0.561, 0.831, 0.910), metallic=0.1, roughness=0.08, alpha=0.18)
+def cw(x) = x | mat("cutaway", color=(0.624, 0.706, 0.784), metallic=0.2, roughness=0.4, alpha=0.14)
+def rb(x) = x | mat("rubber", color=(0.106, 0.122, 0.149), metallic=0.0, roughness=0.95)
+def pl(x) = x | mat("plastic", color=(0.165, 0.188, 0.22), metallic=0.15, roughness=0.7)
+def fl(x) = x | mat("floor", color=(0.078, 0.102, 0.133), metallic=0.25, roughness=0.85)
+def bn(x) = x | mat("bench", color=(0.122, 0.153, 0.204), metallic=0.4, roughness=0.6)
+def fu(x) = x | mat("fuel", color=(0.878, 0.714, 0.290), metallic=0.1, roughness=0.25, emissive=(0.878, 0.714, 0.290), emissive_strength=0.35, alpha=0.86)
+
+# ---------------- 地台 + 背景墙 ----------------
+platform = fl(box(5.8, 3.2, 0.12, at=(0, 0, -0.06)))
+back_wall = bn(box(6.0, 0.12, 2.7, at=(0, 1.62, 1.35)))
+
+# ---------------- 燃料タンク（ガラス剖面 + 液面） ----------------
+tank_shell = gk(box(1.6, 1.0, 0.8, at=(-1.95, 0, 0.82)))
+tank_liquid = fu(box(1.472, 0.92, 1, at=(-1.95, 0, 0.945)))
+tank_strap_0 = sd(box(0.05, 1.03, 0.83, at=(-2.43, 0, 0.82)))
+tank_strap_1 = sd(box(0.05, 1.03, 0.83, at=(-1.47, 0, 0.82)))
+tank_rim = sd(box(1.66, 1.06, 0.05, at=(-1.95, 0, 1.24)))
+tank_filler = sd(cyl(0.06, 0.1, segs=12, axis=z, at=(-2.494, 0, 1.30)))
+tank_outlet = sd(cyl(0.045, 0.12, segs=10, axis=x, at=(-1.342, 0, 0.47)))
+tank_support_0 = sd(box(0.16, 0.8, 0.42, at=(-2.45, 0, 0.21)))
+tank_support_1 = sd(box(0.16, 0.8, 0.42, at=(-1.45, 0, 0.21)))
+group("fuel_tank", [
+  "tank_shell", "tank_liquid", "tank_strap_0", "tank_strap_1",
+  "tank_rim", "tank_filler", "tank_outlet", "tank_support_0", "tank_support_1"
+])
+
+# ---------------- 燃料ポンプ（ケーシング + 回転インペラ） ----------------
+pump_strainer = st(box(0.24, 0.24, 0.05, at=(-2.45, 0, 0.485)))
+pump_casing = cw(cyl(0.1, 0.5, segs=16, axis=z, at=(-2.45, 0, 0.71)))
+pump_end_lower = st(cyl(0.106, 0.045, segs=16, axis=z, at=(-2.45, 0, 0.53)))
+pump_end_upper = st(cyl(0.106, 0.045, segs=16, axis=z, at=(-2.45, 0, 0.93)))
+pump_outlet = st(cyl(0.042, 0.16, segs=12, axis=z, at=(-2.45, 0, 1.01)))
+pump_hub = cu(cyl(0.028, 0.07, segs=12, axis=z, at=(-2.45, 0, 0.74)))
+pump_blade_0 = cu(box(0.08, 0.018, 0.05) | move(-2.408, 0, 0.74))
+pump_blade_1 = cu(box(0.08, 0.018, 0.05) | rot(0, 0, -90) | move(-2.45, -0.042, 0.74))
+pump_blade_2 = cu(box(0.08, 0.018, 0.05) | rot(0, 0, -180) | move(-2.492, 0, 0.74))
+pump_blade_3 = cu(box(0.08, 0.018, 0.05) | rot(0, 0, -270) | move(-2.45, 0.042, 0.74))
+group("pump_rotor", ["pump_hub", "pump_blade_0", "pump_blade_1", "pump_blade_2", "pump_blade_3"])
+group("fuel_pump", [
+  "pump_strainer", "pump_casing", "pump_end_lower", "pump_end_upper", "pump_outlet"
+])
+
+# ---------------- インライン燃料フィルタ（軸 = X） ----------------
+filter_canister = gk(cyl(0.13, 0.44, segs=18, axis=x, at=(-0.3, 0, 0.72)))
+filter_element = al(cyl(0.078, 0.2728, segs=14, axis=x, at=(-0.3, 0, 0.72)))
+filter_cap_0 = st(cyl(0.138, 0.05, segs=18, axis=x, at=(-0.52, 0, 0.72)))
+filter_cap_1 = st(cyl(0.138, 0.05, segs=18, axis=x, at=(-0.08, 0, 0.72)))
+filter_nipple_0 = st(cyl(0.05, 0.1, segs=10, axis=x, at=(-0.57, 0, 0.72)))
+filter_nipple_1 = st(cyl(0.05, 0.1, segs=10, axis=x, at=(-0.03, 0, 0.72)))
+group("fuel_filter", [
+  "filter_canister", "filter_element", "filter_cap_0", "filter_cap_1",
+  "filter_nipple_0", "filter_nipple_1"
+])
+
+# ---------------- 燃料配管（タンク → フィルタ → キャブレタ） ----------------
+pipe_tank_filter = sd(tube([
+  (-2.45, 0, 1.08), (-2.2, 0, 1.05), (-1.9, 0, 0.92), (-1.62, 0, 0.62),
+  (-1.34, 0, 0.47), (-1.05, 0, 0.5), (-0.8, 0, 0.64), (-0.57, 0, 0.72)
+], r=0.035))
+pipe_filter_carb = sd(tube([
+  (-0.03, 0, 0.72), (0.4, 0, 0.78), (0.85, 0, 0.72), (1.15, 0, 0.7), (1.3, 0, 0.72)
+], r=0.035))
+group("fuel_line", ["pipe_tank_filter", "pipe_filter_carb"])
+
+# ---------------- 蒸発燃料配管 + チャコール・キャニスタ ----------------
+vapor_pipe = rb(tube([
+  (-2.49, 0.1, 1.4), (-2.3, 0.55, 1.5), (-1.7, 1.05, 1.48),
+  (-1.2, 1.05, 1.2), (-0.92, 1.05, 0.78), (-0.9, 1.05, 0.64)
+], r=0.028))
+purge_pipe = rb(tube([
+  (-0.72, 1.05, 0.3), (-0.3, 0.95, 0.5), (0.4, 0.7, 0.85), (1.0, 0.35, 1.2), (1.42, 0.15, 1.3)
+], r=0.026))
+canister_shell = pl(cyl(0.2, 0.5, segs=18, axis=z, at=(-0.9, 1.05, 0.25)))
+canister_band_0 = sd(cyl(0.208, 0.04, segs=18, axis=z, at=(-0.9, 1.05, 0.14)))
+canister_band_1 = sd(cyl(0.208, 0.04, segs=18, axis=z, at=(-0.9, 1.05, 0.36)))
+canister_port = sd(cyl(0.056, 0.1, segs=10, axis=z, at=(-0.9, 1.05, 0.55)))
+group("fuel_canister", [
+  "vapor_pipe", "purge_pipe", "canister_shell",
+  "canister_band_0", "canister_band_1", "canister_port"
+])
+
+# ---------------- パージ・バルブ（本体のみ。LED は three.js 側） ----------------
+purge_valve_body = al(box(0.16, 0.14, 0.14, at=(0.4, 0.7, 0.85)))
+
+# ---------------- キャブレタ作業台 ----------------
+bench_top = bn(box(1.1, 0.8, 0.08, at=(1.5, 0, 0.5)))
+bench_leg_0 = sd(box(0.08, 0.08, 0.46, at=(1.03, -0.32, 0.23)))
+bench_leg_1 = sd(box(0.08, 0.08, 0.46, at=(1.03, 0.32, 0.23)))
+bench_leg_2 = sd(box(0.08, 0.08, 0.46, at=(1.97, -0.32, 0.23)))
+bench_leg_3 = sd(box(0.08, 0.08, 0.46, at=(1.97, 0.32, 0.23)))
+bench_shelf = sd(box(0.9, 0.6, 0.05, at=(1.5, 0, 0.21)))
+group("carb_bench", ["bench_top", "bench_leg_0", "bench_leg_1", "bench_leg_2", "bench_leg_3", "bench_shelf"])
+
+# ---------------- キャブレタ（ベンチュリ + フロート室 + スロットル） ----------------
+carb_flange_lower = st(cyl(0.24, 0.05, segs=16, axis=z, at=(1.5, 0, 0.565)))
+carb_venturi_lower = cw(cone(0.23, 0.13, 0.3, segs=20, at=(1.5, 0, 0.72)))
+carb_throat = cw(cyl(0.13, 0.12, segs=20, axis=z, at=(1.5, 0, 0.93)))
+carb_venturi_upper = cw(cone(0.13, 0.23, 0.3, segs=20, at=(1.5, 0, 1.14)))
+carb_flange_upper = st(cyl(0.24, 0.05, segs=16, axis=z, at=(1.5, 0, 1.315)))
+carb_jet = cu(cyl(0.02, 0.13, segs=10, axis=x, at=(1.415, 0, 0.93)))
+throttle_shaft = st(cyl(0.018, 0.3, segs=8, axis=x, at=(1.5, 0, 1.10)))
+throttle_disc = st(box(0.2, 0.2, 0.02, at=(1.5, 0, 1.10)))
+group("throttle_plate", ["throttle_shaft", "throttle_disc"])
+chamber_shell = gk(box(0.34, 0.3, 0.32, at=(1.86, 0, 0.74)))
+chamber_liquid = fu(box(0.3, 0.26, 0.14, at=(1.86, 0, 0.65)))
+chamber_float = al(box(0.22, 0.2, 0.04, at=(1.86, 0, 0.75)))
+chamber_needle = cu(cyl(0.016, 0.1, segs=8, axis=z, at=(1.94, 0, 0.86)))
+group("fuel_carburetor/float_chamber", ["chamber_shell", "chamber_liquid", "chamber_float", "chamber_needle"])
+group("fuel_carburetor", [
+  "carb_flange_lower", "carb_venturi_lower", "carb_throat", "carb_venturi_upper",
+  "carb_flange_upper", "carb_jet"
+])

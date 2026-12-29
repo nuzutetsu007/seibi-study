@@ -1,40 +1,10 @@
 /**
- * elec-a 共享 helper：接线 / 导线 / 指示灯亮度 / 数值工具。
+ * elec-a 共享 helper：指示灯亮度 / 数值工具 / 线路粒子路径。
  * 只服务于 elec-01 / elec-02 / elec-03 三个单元场景。
+ * 配线本体（导线）已在 Sculta 模型（models/scenes/elec-01…03.sculta）中，这里只留动态效果与工具。
  */
 import * as THREE from 'three';
-import { createTubeMesh, forEachMaterial, type LampHandle, type Vec3Tuple } from '../../../kit';
-
-export interface WireOptions {
-  closed?: boolean;
-  radius?: number;
-  tubularSegments?: number;
-  tension?: number;
-}
-
-/** 用 TubeGeometry 画一根导线（CatmullRom 圆滑拐角）。 */
-export function createWire(
-  points: Vec3Tuple[],
-  material: THREE.Material,
-  opts: WireOptions = {},
-): THREE.Mesh {
-  return createTubeMesh(points, opts.radius ?? 0.02, material, {
-    closed: opts.closed ?? false,
-    tubularSegments: opts.tubularSegments ?? 36,
-    radialSegments: 6,
-    tension: opts.tension ?? 0.2,
-    name: 'wire',
-  });
-}
-
-/** 把一个点集补成闭合回路（首尾相接 + 回到起点），用于 createFlow({ closed: true }) 的路径。 */
-export function closeLoop(points: Vec3Tuple[]): Vec3Tuple[] {
-  if (points.length === 0) return points;
-  const first = points[0];
-  const last = points[points.length - 1];
-  if (first[0] === last[0] && first[1] === last[1] && first[2] === last[2]) return points;
-  return [...points, first];
-}
+import { forEachMaterial, type LampHandle } from '../../../kit';
 
 /**
  * 设置指示灯 / LED 的亮度（0..1）。

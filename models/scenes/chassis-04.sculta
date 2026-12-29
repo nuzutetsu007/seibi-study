@@ -1,0 +1,146 @@
+# chassis-04 ホイール・アライメント — 車架 + 左右前輪 + 主销轴 + 三方向の角度ガイド
+# 座標：sculta x = three.x, sculta y = -three.z, sculta z = three.y（単位：メートル）
+# 車軸は three Z（= sculta Y）、車頭は three +X。
+# three.js 側のバインド：wheel_l / wheel_r（キャンバ・トー・キャスタで傾ける）、
+#   kingpin_l / kingpin_r（キャスタ）、guide グループ（角度ガイドの回転・表示切替）。
+
+R = 0.36
+W = 0.22
+CX = 0.55
+CY = 0.36
+RIM = R * 0.62
+
+def tire(px, py) = cyl(R, W, segs=24, axis=y, at=(px, py, CY))
+  | mat("rubber", color=(0.106, 0.122, 0.149), metallic=0.0, roughness=0.95)
+def tread(px, py) = box(R * 0.32, W * 0.86, 0.05)
+  | rot(0, 90, 0) | move(R + 0.008, 0, 0) | pattern_radial(12, r=0, axis=y) | move(px, py, CY)
+  | mat("rubber", color=(0.106, 0.122, 0.149), metallic=0.0, roughness=0.95)
+def sidewall(px, py, dz) = torus(R * 0.8, 0.04, segs=20) | rot(90, 0, 0) | move(px, py + dz, CY)
+  | mat("rubber", color=(0.106, 0.122, 0.149), metallic=0.0, roughness=0.95)
+def rim_barrel(px, py) = cyl(RIM, W * 0.8, segs=20, axis=y, at=(px, py, CY))
+  | mat("aluminum", color=(0.761, 0.792, 0.827), metallic=0.9, roughness=0.28)
+def rim_lip(px, py) = pipe(RIM * 1.04, RIM * 1.004, W * 0.86, segs=20, axis=y, at=(px, py, CY))
+  | mat("chrome", color=(0.875, 0.902, 0.933), metallic=0.95, roughness=0.15)
+def rim_spokes(px, py) = box(RIM * 0.3, W * 0.42, RIM * 0.95)
+  | rot(0, 90, 0) | move(RIM * 0.5, 0, 0) | pattern_radial(5, r=0, axis=y) | rot(0, -30, 0) | move(px, py, CY)
+  | mat("aluminum", color=(0.761, 0.792, 0.827), metallic=0.9, roughness=0.28)
+def wheel_hub(px, py) = cyl(R * 0.2, W * 1.04, segs=14, axis=y, at=(px, py, CY))
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+def wheel_nuts(px, py, dz) = sphere(R * 0.045, segs=5) | pattern_radial(5, r=RIM * 0.44, axis=y) | move(px, py + dz, CY)
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+
+# ---------------- 工位 ----------------
+platform = box(5.2, 3.8, 0.12, at=(0, 0, -0.06))
+  | mat("floor", color=(0.078, 0.102, 0.133), metallic=0.25, roughness=0.85)
+
+# ---------------- 床のグリッド線（元の GridHelper と同じ寸法: 3.8 / 4 区画） ----------------
+floor_grid_z = box(0.006, 3.8, 0.004, at=(-1.9000, 0, 0.004)) | array(5, step=(0.95000, 0, 0))
+  | mat("bench", color=(0.122, 0.153, 0.204), metallic=0.4, roughness=0.6)
+floor_grid_x = box(3.8, 0.006, 0.004, at=(0, -1.9000, 0.004)) | array(5, step=(0, 0.95000, 0))
+  | mat("bench", color=(0.122, 0.153, 0.204), metallic=0.4, roughness=0.6)
+
+# ---------------- 車架（梯形：2 本の縦梁 + 3 本の横梁、three x = +0.15 ずらす） ----------------
+frame_rail_l = box(1.7, 0.08, 0.08, at=(0.15, 0.45, 0.62))
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+frame_rail_r = box(1.7, 0.08, 0.08, at=(0.15, -0.45, 0.62))
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+frame_cross_0 = box(0.064, 0.9, 0.064, at=(-0.7, 0, 0.62))
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+frame_cross_1 = box(0.064, 0.9, 0.064, at=(0.15, 0, 0.62))
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+frame_cross_2 = box(0.064, 0.9, 0.064, at=(1.0, 0, 0.62))
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+
+# ================= 左側（three z = -0.78 → sculta y = +0.78） =================
+# 悬架：下摆臂 / 弹簧 / ストラット / アッパ取付
+lower_arm_l = tube([(CX, 0.45, 0.5), (CX, 0.78, 0.3)], r=0.022)
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+spring_l = tube([
+    (CX + 0.07 * cos(2 * pi * 6 * i / 30), 0.78 + 0.07 * sin(2 * pi * 6 * i / 30), 0.5 + 0.26 * i / 30)
+    for i in range(31)
+  ], r=0.015)
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+strut_rod_l = cyl(0.018, 0.28, segs=12, axis=z, at=(CX, 0.78, 0.64))
+  | mat("chrome", color=(0.875, 0.902, 0.933), metallic=0.95, roughness=0.15)
+strut_top_l = cyl(0.02, 0.33, segs=12, axis=y, at=(CX, 0.615, 0.78))
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+
+# キングピン（かじ取り軸、長さ 0.72。回転中心は車輪中心）
+kingpin_l = cyl(0.014, 0.72, segs=10, axis=z, at=(CX, 0.78, 0.42))
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+
+# キャンバ引导线（three x = CX + 0.16、正面視の YZ 平面）
+camber_ref_l = cyl(0.008, 0.9, segs=8, axis=z, at=(CX + 0.16, 0.78, CY))
+  | mat("guideRef", color=(0.345, 0.769, 0.863), metallic=0.1, roughness=0.3, emissive=(0.345, 0.769, 0.863), emissive_strength=0.55)
+camber_guide_l = cyl(0.011, 0.9, segs=8, axis=z, at=(CX + 0.16, 0.78, CY))
+  | mat("guide", color=(0.961, 0.647, 0.141), metallic=0.1, roughness=0.3, emissive=(0.961, 0.647, 0.141), emissive_strength=0.85)
+
+# トー引导线（俯視、車輪の上 y = CY + 0.34 の水平線）
+toe_ref_l = cyl(0.008, 0.82, segs=8, axis=x, at=(CX + 0.05, 0.78, CY + 0.34))
+  | mat("guideRef", color=(0.345, 0.769, 0.863), metallic=0.1, roughness=0.3, emissive=(0.345, 0.769, 0.863), emissive_strength=0.55)
+toe_guide_l = cyl(0.011, 0.82, segs=8, axis=x, at=(CX + 0.05, 0.78, CY + 0.34))
+  | mat("guide", color=(0.961, 0.647, 0.141), metallic=0.1, roughness=0.3, emissive=(0.961, 0.647, 0.141), emissive_strength=0.85)
+
+# キャスタ引导线（側面視、車輪の外側 three z = -0.98 → sculta y = +0.98）
+caster_ref_l = cyl(0.008, 0.76, segs=8, axis=z, at=(CX, 0.98, CY + 0.04))
+  | mat("guideRef", color=(0.345, 0.769, 0.863), metallic=0.1, roughness=0.3, emissive=(0.345, 0.769, 0.863), emissive_strength=0.55)
+caster_guide_l = cyl(0.011, 0.76, segs=8, axis=z, at=(CX, 0.98, CY + 0.04))
+  | mat("guide", color=(0.961, 0.647, 0.141), metallic=0.1, roughness=0.3, emissive=(0.961, 0.647, 0.141), emissive_strength=0.85)
+
+# 左輪（キャンバ・トー・キャスタで傾く）
+wl_tire = tire(CX, 0.78)
+wl_tread = tread(CX, 0.78)
+wl_sidewall_outer = sidewall(CX, 0.78, -0.09)
+wl_sidewall_inner = sidewall(CX, 0.78, 0.09)
+wl_rim_barrel = rim_barrel(CX, 0.78)
+wl_rim_lip = rim_lip(CX, 0.78)
+wl_rim_spokes = rim_spokes(CX, 0.78)
+wl_hub = wheel_hub(CX, 0.78)
+wl_nuts_outer = wheel_nuts(CX, 0.78, -0.0968)
+wl_nuts_inner = wheel_nuts(CX, 0.78, 0.0968)
+
+# ================= 右側（three z = +0.78 → sculta y = -0.78） =================
+lower_arm_r = tube([(CX, -0.45, 0.5), (CX, -0.78, 0.3)], r=0.022)
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+spring_r = tube([
+    (CX + 0.07 * cos(2 * pi * 6 * i / 30), -0.78 + 0.07 * sin(2 * pi * 6 * i / 30), 0.5 + 0.26 * i / 30)
+    for i in range(31)
+  ], r=0.015)
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+strut_rod_r = cyl(0.018, 0.28, segs=12, axis=z, at=(CX, -0.78, 0.64))
+  | mat("chrome", color=(0.875, 0.902, 0.933), metallic=0.95, roughness=0.15)
+strut_top_r = cyl(0.02, 0.33, segs=12, axis=y, at=(CX, -0.615, 0.78))
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+
+kingpin_r = cyl(0.014, 0.72, segs=10, axis=z, at=(CX, -0.78, 0.42))
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+
+camber_ref_r = cyl(0.008, 0.9, segs=8, axis=z, at=(CX + 0.16, -0.78, CY))
+  | mat("guideRef", color=(0.345, 0.769, 0.863), metallic=0.1, roughness=0.3, emissive=(0.345, 0.769, 0.863), emissive_strength=0.55)
+camber_guide_r = cyl(0.011, 0.9, segs=8, axis=z, at=(CX + 0.16, -0.78, CY))
+  | mat("guide", color=(0.961, 0.647, 0.141), metallic=0.1, roughness=0.3, emissive=(0.961, 0.647, 0.141), emissive_strength=0.85)
+
+toe_ref_r = cyl(0.008, 0.82, segs=8, axis=x, at=(CX + 0.05, -0.78, CY + 0.34))
+  | mat("guideRef", color=(0.345, 0.769, 0.863), metallic=0.1, roughness=0.3, emissive=(0.345, 0.769, 0.863), emissive_strength=0.55)
+toe_guide_r = cyl(0.011, 0.82, segs=8, axis=x, at=(CX + 0.05, -0.78, CY + 0.34))
+  | mat("guide", color=(0.961, 0.647, 0.141), metallic=0.1, roughness=0.3, emissive=(0.961, 0.647, 0.141), emissive_strength=0.85)
+
+caster_ref_r = cyl(0.008, 0.76, segs=8, axis=z, at=(CX, -0.98, CY + 0.04))
+  | mat("guideRef", color=(0.345, 0.769, 0.863), metallic=0.1, roughness=0.3, emissive=(0.345, 0.769, 0.863), emissive_strength=0.55)
+caster_guide_r = cyl(0.011, 0.76, segs=8, axis=z, at=(CX, -0.98, CY + 0.04))
+  | mat("guide", color=(0.961, 0.647, 0.141), metallic=0.1, roughness=0.3, emissive=(0.961, 0.647, 0.141), emissive_strength=0.85)
+
+wr_tire = tire(CX, -0.78)
+wr_tread = tread(CX, -0.78)
+wr_sidewall_outer = sidewall(CX, -0.78, -0.09)
+wr_sidewall_inner = sidewall(CX, -0.78, 0.09)
+wr_rim_barrel = rim_barrel(CX, -0.78)
+wr_rim_lip = rim_lip(CX, -0.78)
+wr_rim_spokes = rim_spokes(CX, -0.78)
+wr_hub = wheel_hub(CX, -0.78)
+wr_nuts_outer = wheel_nuts(CX, -0.78, -0.0968)
+wr_nuts_inner = wheel_nuts(CX, -0.78, 0.0968)
+
+# ---------------- グループ（ノード）構成 ----------------
+group("wheel_l", ["wl_tire", "wl_tread", "wl_sidewall_outer", "wl_sidewall_inner", "wl_rim_barrel", "wl_rim_lip", "wl_rim_spokes", "wl_hub", "wl_nuts_outer", "wl_nuts_inner"])
+group("wheel_r", ["wr_tire", "wr_tread", "wr_sidewall_outer", "wr_sidewall_inner", "wr_rim_barrel", "wr_rim_lip", "wr_rim_spokes", "wr_hub", "wr_nuts_outer", "wr_nuts_inner"])

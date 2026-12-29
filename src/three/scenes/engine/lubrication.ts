@@ -1,30 +1,29 @@
 /**
  * engine-03 潤滑装置（オイル）の役割と経路
  *
- * 低多边形のエンジン断面 + オイル経路の粒子アニメーション：
- *   オイル・パン → 吸い上げ（集油ストレーナ）→ オイル・ポンプ（加圧）→ オイル・フィルタ（ろ過）
- *   → オイル・クーラ → 主油道 → クランクシャフト軸受 / シリンダ壁・ピストン / カムシャフト・バルブ機構
- *   → 重力でオイル・パンへ戻る。
+ * 静的形状（断面エンジン・パン・ポンプ・フィルタ・クーラ・油路）は Sculta モデル
+ * （models/scenes/engine-03.sculta）から読み込む。three.js 側はオイル経路の粒子・
+ * 回転アニメーション・計器パネル（CanvasTexture）・油面のスケールを担当する。
  *
  * 交互：rpm（流量・油圧計）/ oilTemp（粘度 → 流れやすさ・色）/ lowOil（油面↓・油圧↓・油圧警告灯点灯）/
  *       autoFlow。参数与结论均来自正文（engine-03）。
  */
 import * as THREE from 'three';
-import { PALETTE, createGlowMaterial, createMaterials, disposeMaterials } from '../../core/materials';
+import {
+  PALETTE,
+  createGlowMaterial,
+  createMaterials,
+  disposeMaterials,
+} from '../../core/materials';
 import { normalizeCrankAngle, pistonOffset, valveStateOf } from '../../core/kinematics';
 import {
-  createBoxMesh,
   createCurve,
-  createCylinderMesh,
-  createGearMesh,
   createParticlePoints,
-  createSpringMesh,
-  createTorusMesh,
-  createTubeMesh,
   disposeObject,
   setPartId,
   type Vec3Tuple,
 } from '../../core/parts';
+import { loadScultaModel } from '../../kit';
 import type { SceneBuildContext, SceneDefinition, SceneInstance } from '../../core/types';
 import { layoutLabels, type DeclutterLabel, type ScreenRect } from './lubrication/declutter';
 import {
@@ -311,14 +310,15 @@ export const lubricationScene: SceneDefinition = {
     },
   ],
 
-  build(ctx: SceneBuildContext): SceneInstance {
+  async build(ctx: SceneBuildContext): Promise<SceneInstance> {
     const mats = createMaterials();
     const root = new THREE.Group();
     root.name = 'engine-03-root';
     const textures: THREE.Texture[] = [];
+    const extraMaterials: THREE.Material[] = [];
 
     /* ----------------------- ホットスポット用アンカー（标签避让） ----------------------- */
-    // 先于零件加入 root：引擎 followPart 取第一个同 partId 对象，会同这些锚点投影标签；
+    // 先于模型加入 root：引擎 followPart 取第一个同 partId 对象，会同这些锚点投影标签；
     // 每帧由 layoutLabels() 在屏幕空间避让后回写位置（「粘度」与「働き」也不再重叠）。
     const LABEL_BASES: { id: string; label: string; base: [number, number, number] }[] = [
       { id: 'oil-pan', label: 'オイル・パン', base: [0.15, 0.2, 0.6] },
@@ -342,517 +342,84 @@ export const lubricationScene: SceneDefinition = {
     });
     const labelObstacles: ScreenRect[] = [];
 
-    /* ----------------------------- オイル・パン ----------------------------- */
-    const pan = new THREE.Group();
-    pan.name = 'oil-pan';
-    // 底板・左右壁・奥壁・手前は切り欠き（低い壁だけ）
-    pan.add(createBoxMesh([3.1, 0.08, 1.12], mats.steelDark, { position: [0, 0.04, 0] }));
-    pan.add(createBoxMesh([0.09, 0.58, 1.12], mats.steelDark, { position: [-1.505, 0.33, 0] }));
-    pan.add(createBoxMesh([0.09, 0.58, 1.12], mats.steelDark, { position: [1.505, 0.33, 0] }));
-    pan.add(createBoxMesh([3.1, 0.58, 0.09], mats.steelDark, { position: [0, 0.33, -0.515] }));
-    pan.add(createBoxMesh([3.1, 0.26, 0.09], mats.steelDark, { position: [0, 0.17, 0.515] }));
-    // ドレン・プラグ
-    pan.add(
-      createCylinderMesh(0.075, 0.075, 0.09, mats.chrome, {
-        position: [1.15, 0.06, 0.52],
-        rotation: [Math.PI / 2, 0, 0],
-        radialSegments: 16,
-      }),
-    );
-    // 油面（scale.y で油量を表現）
-    const oilGeo = new THREE.BoxGeometry(2.9, 1, 0.92);
-    oilGeo.translate(0, 0.5, 0);
-    const oilSurface = new THREE.Mesh(oilGeo, mats.oil);
-    oilSurface.name = 'oil-surface';
-    oilSurface.position.set(0, 0.09, 0.0);
-    oilSurface.scale.y = 0.36;
-    pan.add(oilSurface);
-    setPartId(pan, 'oil-pan');
-    root.add(pan);
-
-    /* --------------------- オイル・ポンプ（吸い上げ〜加圧） --------------------- */
-    const pump = new THREE.Group();
-    pump.name = 'oil-pump';
-    const PUMP_X = -1.0;
-    const PUMP_Y = 0.78;
-    const PUMP_Z = 0.34;
-    // 集油ストレーナ（吸い込み口の網）
-    pump.add(
-      createCylinderMesh(0.16, 0.16, 0.05, mats.steel, {
-        position: [PUMP_X, 0.21, 0.12],
-        radialSegments: 20,
-      }),
-    );
-    pump.add(
-      createTubeMesh(
-        createCurve(
-          [
-            [PUMP_X, 0.24, 0.12],
-            [PUMP_X + 0.04, 0.4, 0.06],
-            [PUMP_X, 0.58, 0.02],
-            [PUMP_X, 0.72, 0.02],
-          ],
-          false,
-          0.5,
-        ),
-        0.05,
-        mats.steelDark,
-        { tubularSegments: 24, radialSegments: 8 },
-      ),
-    );
-    // ポンプハウジング（前面は開いており、ガラス窓越しにローターが見える）
-    pump.add(
-      createCylinderMesh(0.3, 0.3, 0.2, mats.steelDark, {
-        position: [PUMP_X, PUMP_Y, PUMP_Z - 0.02],
-        rotation: [Math.PI / 2, 0, 0],
-        radialSegments: 28,
-        openEnded: true,
-      }),
-    );
-    // 奥の皿（ローターが映える暗い背景）
-    pump.add(
-      createCylinderMesh(0.29, 0.29, 0.025, mats.darkMetal, {
-        position: [PUMP_X, PUMP_Y, PUMP_Z - 0.12],
-        rotation: [Math.PI / 2, 0, 0],
-        radialSegments: 28,
-      }),
-    );
-    const pumpWindow = new THREE.Mesh(new THREE.CircleGeometry(0.27, 30), mats.glass);
-    pumpWindow.position.set(PUMP_X, PUMP_Y, PUMP_Z + 0.085);
-    pump.add(pumpWindow);
-    pump.add(
-      createTorusMesh(0.28, 0.03, mats.chrome, { position: [PUMP_X, PUMP_Y, PUMP_Z + 0.08] }),
-    );
-    // アウターローター / インナーローター（回転で加圧）
-    const outerRotor = createGearMesh(9, 0.235, 0.045, 0.05, mats.aluminum, {
-      position: [PUMP_X, PUMP_Y, PUMP_Z + 0.055],
-      holeRadius: 0.12,
-    });
-    outerRotor.name = 'pump-rotor-outer';
-    const innerRotor = createGearMesh(7, 0.14, 0.04, 0.055, mats.chrome, {
-      position: [PUMP_X + 0.035, PUMP_Y + 0.025, PUMP_Z + 0.065],
-      holeRadius: 0.05,
-    });
-    innerRotor.name = 'pump-rotor-inner';
-    pump.add(outerRotor, innerRotor);
-    // 駆動ギア（クランク側から回転を伝える）
-    const pumpGear = createGearMesh(8, 0.12, 0.035, 0.06, mats.steelDark, {
-      position: [PUMP_X, PUMP_Y, 0.17],
-    });
-    pump.add(pumpGear);
-    setPartId(pump, 'oil-pump');
-    root.add(pump);
-
-    /* ----------------------------- オイル・フィルタ ----------------------------- */
+    /* --------------------- 半透明パーツ用の専用材質（Sculta の材質名に割り当て） --------------------- */
     const cutShellMat = createGlowMaterial(PALETTE.aluminum, 0.12, { opacity: 0.2, transparent: true });
     const filterPaperMat = createGlowMaterial(0xd8b25a, 0.35);
-    const filter = new THREE.Group();
-    filter.name = 'oil-filter';
-    const FLT_X = 1.82;
-    // ブラケット（ブロック側面から）
-    filter.add(createBoxMesh([0.22, 0.07, 0.2], mats.steelDark, { position: [1.7, 1.52, 0.26] }));
-    // ベースプレート
-    filter.add(
-      createCylinderMesh(0.22, 0.22, 0.1, mats.steelDark, {
-        position: [FLT_X, 1.22, 0.32],
-        radialSegments: 24,
-      }),
-    );
-    // カートリッジ外殻（半透明 → ろ紙が見える）
-    filter.add(
-      createCylinderMesh(0.2, 0.2, 0.62, cutShellMat, {
-        position: [FLT_X, 1.57, 0.32],
-        radialSegments: 24,
-      }),
-    );
-    filter.add(
-      createTorusMesh(0.2, 0.022, mats.chrome, { position: [FLT_X, 1.87, 0.32] }),
-    );
-    filter.add(
-      createTorusMesh(0.2, 0.022, mats.chrome, { position: [FLT_X, 1.27, 0.32] }),
-    );
-    // ろ紙エレメント（ひだ付き）＋中心チューブ
-    filter.add(
-      createCylinderMesh(0.135, 0.135, 0.44, filterPaperMat, {
-        position: [FLT_X, 1.55, 0.32],
-        radialSegments: 14,
-      }),
-    );
-    filter.add(
-      createCylinderMesh(0.04, 0.04, 0.46, mats.steelDark, {
-        position: [FLT_X, 1.55, 0.32],
-        radialSegments: 12,
-      }),
-    );
-    filter.add(
-      createCylinderMesh(0.15, 0.15, 0.035, mats.steelDark, {
-        position: [FLT_X, 1.77, 0.32],
-        radialSegments: 18,
-      }),
-    );
-    filter.add(
-      createCylinderMesh(0.15, 0.15, 0.035, mats.steelDark, {
-        position: [FLT_X, 1.33, 0.32],
-        radialSegments: 18,
-      }),
-    );
-    setPartId(filter, 'oil-filter');
-    root.add(filter);
-
-    /* ----------------------------- オイル・クーラ ----------------------------- */
-    const cooler = new THREE.Group();
-    cooler.name = 'oil-cooler';
-    const CLR_X = 1.82;
-    const CLR_Y = 0.88;
-    const CLR_Z = 0.42;
-    cooler.add(createBoxMesh([0.4, 0.32, 0.2], mats.aluminum, { position: [CLR_X, CLR_Y, CLR_Z] }));
-    for (let i = 0; i < 7; i++) {
-      cooler.add(
-        createBoxMesh([0.022, 0.4, 0.26], mats.steel, {
-          position: [CLR_X - 0.18 + i * 0.06, CLR_Y, CLR_Z],
-        }),
-      );
-    }
-    cooler.add(createBoxMesh([0.045, 0.42, 0.28], mats.steelDark, { position: [CLR_X - 0.215, CLR_Y, CLR_Z] }));
-    cooler.add(createBoxMesh([0.045, 0.42, 0.28], mats.steelDark, { position: [CLR_X + 0.215, CLR_Y, CLR_Z] }));
-    cooler.add(createBoxMesh([0.12, 0.12, 0.16], mats.steelDark, { position: [1.62, 0.88, 0.34] }));
-    setPartId(cooler, 'oil-cooler');
-    root.add(cooler);
-
-    /* ------------------------- ブロック / ヘッド断面 ------------------------- */
-    const shell = new THREE.Group();
-    shell.name = 'engine-shell';
-    // ブロック奥壁・側壁（手前は切り欠き）
-    shell.add(createBoxMesh([3.18, 1.36, 0.1], mats.steelDark, { position: [0, 1.3, -0.57] }));
-    shell.add(createBoxMesh([0.1, 1.36, 1.02], mats.steelDark, { position: [-1.6, 1.3, -0.05] }));
-    shell.add(createBoxMesh([0.1, 1.36, 1.02], mats.steelDark, { position: [1.6, 1.3, -0.05] }));
-    // ヘッド奥壁・側壁・上縁
-    shell.add(createBoxMesh([3.18, 0.48, 0.1], mats.steelDark, { position: [0, 2.2, -0.57] }));
-    shell.add(createBoxMesh([0.1, 0.48, 1.02], mats.steelDark, { position: [-1.6, 2.2, -0.05] }));
-    shell.add(createBoxMesh([0.1, 0.48, 1.02], mats.steelDark, { position: [1.6, 2.2, -0.05] }));
-    shell.add(createBoxMesh([3.18, 0.08, 0.3], mats.steelDark, { position: [0, 2.46, -0.41] }));
-    // ブロックとヘッドの境目（目印の細い縁）
-    shell.add(createBoxMesh([0.28, 0.06, 0.9], mats.castIron, { position: [-1.46, 1.95, -0.03] }));
-    shell.add(createBoxMesh([0.28, 0.06, 0.9], mats.castIron, { position: [1.46, 1.95, -0.03] }));
-    root.add(shell);
-
-    /* ----------------------------- クランクシャフト ----------------------------- */
-    const crankAssembly = new THREE.Group();
-    crankAssembly.name = 'crankshaft';
-    crankAssembly.position.set(0, CRANK_Y, 0);
-    // 回転する側
-    const crankGroup = new THREE.Group();
-    crankGroup.name = 'crank-rotating';
-    crankGroup.add(
-      createCylinderMesh(0.055, 0.055, 3.08, mats.steelDark, {
-        rotation: [0, 0, Math.PI / 2],
-        radialSegments: 16,
-      }),
-    );
-    for (let i = 0; i < CYL_X.length; i++) {
-      const throwGroup = new THREE.Group();
-      throwGroup.position.set(CYL_X[i], 0, 0);
-      throwGroup.rotation.x = THROW_PHASE[i];
-      // ウェブ（クランクアーム）×2
-      throwGroup.add(createBoxMesh([0.075, 0.34, 0.17], mats.steelDark, { position: [-0.1, -0.02, 0] }));
-      throwGroup.add(createBoxMesh([0.075, 0.34, 0.17], mats.steelDark, { position: [0.1, -0.02, 0] }));
-      // クランクピン
-      throwGroup.add(
-        createCylinderMesh(0.052, 0.052, 0.2, mats.chrome, {
-          position: [0, CRANK_RADIUS, 0],
-          rotation: [0, 0, Math.PI / 2],
-          radialSegments: 16,
-        }),
-      );
-      crankGroup.add(throwGroup);
-    }
-    crankAssembly.add(crankGroup);
-    // 主軸受（静止、クランクを下から支える）
-    for (const x of [-1.4, -0.7, 0, 0.7, 1.4]) {
-      crankAssembly.add(createBoxMesh([0.17, 0.2, 0.34], mats.castIron, { position: [x, -0.11, 0] }));
-    }
-    // クランク前側の駆動ギア（ポンプへ回転を伝える）
-    const driveGear = createGearMesh(10, 0.15, 0.04, 0.06, mats.steelDark, {
-      position: [PUMP_X, 0.0, 0.17],
-    });
-    crankAssembly.add(driveGear);
-    setPartId(crankAssembly, 'crankshaft-bearing');
-    root.add(crankAssembly);
-
-    /* --------------------- シリンダ壁・ピストン・コンロッド --------------------- */
-    const pistons: THREE.Mesh[] = [];
-    const rods: THREE.Mesh[] = [];
-    /** [吸気, 排気] */
-    const valves: THREE.Group[][] = [];
-    // シリンダライナ（半透明の開放円筒 → 中のピストンが見える）
     const linerMat = createGlowMaterial(PALETTE.steel, 0.12, { opacity: 0.22, transparent: true });
-    for (let i = 0; i < CYL_X.length; i++) {
-      const liner = createCylinderMesh(0.24, 0.24, 0.64, linerMat, {
-        position: [CYL_X[i], 1.58, BORE_Z],
-        radialSegments: 20,
-        openEnded: true,
-      });
-      setPartId(liner, 'piston-wall');
-      root.add(liner);
-    }
-    const rodGeo = new THREE.BoxGeometry(0.05, ROD_LENGTH, 0.045);
-    rodGeo.translate(0, ROD_LENGTH / 2, 0);
-    for (let i = 0; i < CYL_X.length; i++) {
-      const piston = createCylinderMesh(0.212, 0.212, 0.26, mats.aluminum, {
-        position: [CYL_X[i], 1.55, BORE_Z],
-        radialSegments: 20,
-      });
-      piston.name = `piston-${i}`;
-      // ピストン・リング（2 本）
-      piston.add(createTorusMesh(0.212, 0.012, mats.steelDark, { position: [0, 0.07, 0], rotation: [Math.PI / 2, 0, 0] }));
-      piston.add(createTorusMesh(0.212, 0.012, mats.steelDark, { position: [0, 0.03, 0], rotation: [Math.PI / 2, 0, 0] }));
-      setPartId(piston, 'piston-wall');
-      root.add(piston);
-      pistons.push(piston);
+    extraMaterials.push(cutShellMat, filterPaperMat, linerMat);
 
-      const rod = new THREE.Mesh(rodGeo, mats.steel);
-      rod.name = `connecting-rod-${i}`;
-      rod.position.set(CYL_X[i], CRANK_Y, 0);
-      setPartId(rod, 'piston-wall');
-      root.add(rod);
-      rods.push(rod);
-    }
+    /* ------------------------------ Sculta モデル ------------------------------ */
+    const PUMP_X = -1.0;
+    const PUMP_Y = 0.78;
+    const model = await loadScultaModel('engine-03', {
+      mats,
+      rootName: 'engine-03-model',
+      materials: {
+        filter_shell: cutShellMat,
+        filter_paper: filterPaperMat,
+        liner_shell: linerMat,
+      },
+      bindings: {
+        oil_pan: 'oil-pan',
+        pan_oil: { partId: 'oil-pan', pivot: [0, 0.09, 0] },
+        oil_pump: 'oil-pump',
+        pump_gear: { pivot: [PUMP_X, PUMP_Y, 0.17], noPartId: true },
+        pump_rotor_outer: { pivot: [PUMP_X, PUMP_Y, 0.395], noPartId: true },
+        pump_rotor_inner: { pivot: [PUMP_X + 0.035, PUMP_Y + 0.025, 0.405], noPartId: true },
+        oil_filter: 'oil-filter',
+        oil_cooler: 'oil-cooler',
+        crankshaft: 'crankshaft-bearing',
+        crank_rotating: { pivot: [0, CRANK_Y, 0], noPartId: true },
+        crank_drive_gear: { pivot: [PUMP_X, CRANK_Y, 0.17], noPartId: true },
+        camshaft: 'camshaft',
+        camshaft_group: { pivot: [0, 2.16, -0.12], noPartId: true },
+        oil_gallery: 'oil-gallery',
+        cylinder_liners: 'piston-wall',
+        piston_0: { partId: 'piston-wall', pivot: [CYL_X[0], 1.55, BORE_Z] },
+        piston_1: { partId: 'piston-wall', pivot: [CYL_X[1], 1.55, BORE_Z] },
+        piston_2: { partId: 'piston-wall', pivot: [CYL_X[2], 1.55, BORE_Z] },
+        piston_3: { partId: 'piston-wall', pivot: [CYL_X[3], 1.55, BORE_Z] },
+        rod_0: { partId: 'piston-wall', pivot: [CYL_X[0], CRANK_Y, 0] },
+        rod_1: { partId: 'piston-wall', pivot: [CYL_X[1], CRANK_Y, 0] },
+        rod_2: { partId: 'piston-wall', pivot: [CYL_X[2], CRANK_Y, 0] },
+        rod_3: { partId: 'piston-wall', pivot: [CYL_X[3], CRANK_Y, 0] },
+        // バルブ（吸気 -0.12 / 排気 +0.12）
+        valve_0_0: { pivot: [CYL_X[0] - 0.12, 0, 0.1], noPartId: true },
+        valve_0_1: { pivot: [CYL_X[0] + 0.12, 0, 0.1], noPartId: true },
+        valve_1_0: { pivot: [CYL_X[1] - 0.12, 0, 0.1], noPartId: true },
+        valve_1_1: { pivot: [CYL_X[1] + 0.12, 0, 0.1], noPartId: true },
+        valve_2_0: { pivot: [CYL_X[2] - 0.12, 0, 0.1], noPartId: true },
+        valve_2_1: { pivot: [CYL_X[2] + 0.12, 0, 0.1], noPartId: true },
+        valve_3_0: { pivot: [CYL_X[3] - 0.12, 0, 0.1], noPartId: true },
+        valve_3_1: { pivot: [CYL_X[3] + 0.12, 0, 0.1], noPartId: true },
+      },
+      // 「油圧警告灯」「粘度」「働き」は three.js 側の CanvasTexture パネルが partId を持つ
+      hotspots: ctx.hotspots?.filter(
+        (h) => h.id !== 'oil-warning-lamp' && h.id !== 'viscosity' && h.id !== 'oil-roles',
+      ),
+    });
+    root.add(model.root);
 
-    /* --------------------- カムシャフト・バルブ機構 --------------------- */
-    const valvetrain = new THREE.Group();
-    valvetrain.name = 'camshaft';
-    const camGroup = new THREE.Group();
-    camGroup.name = 'camshaft-group';
-    camGroup.position.set(0, 2.16, -0.12);
-    camGroup.add(
-      createCylinderMesh(0.055, 0.055, 3.0, mats.chrome, {
-        rotation: [0, 0, Math.PI / 2],
-        radialSegments: 16,
-      }),
-    );
-    for (let i = 0; i < CYL_X.length; i++) {
-      for (const dx of [-0.12, 0.12]) {
-        camGroup.add(
-          createCylinderMesh(0.085, 0.085, 0.055, mats.chrome, {
-            position: [CYL_X[i] + dx, 0, 0],
-            rotation: [0, 0, Math.PI / 2],
-            radialSegments: 14,
-          }),
-        );
-      }
-    }
-    valvetrain.add(camGroup);
-    for (let i = 0; i < CYL_X.length; i++) {
-      const pair: THREE.Group[] = [];
-      for (const dx of [-0.12, 0.12]) {
-        // バルブ 1 セット（ステム・バルブヘッド・スプリング・タペット）
-        const valve = new THREE.Group();
-        valve.position.set(CYL_X[i] + dx, 0, 0.1);
-        valve.add(
-          createCylinderMesh(0.02, 0.02, 0.42, mats.chrome, { position: [0, 2.1, 0], radialSegments: 10 }),
-        );
-        valve.add(
-          createCylinderMesh(0.07, 0.07, 0.028, mats.chrome, { position: [0, 1.895, 0], radialSegments: 16 }),
-        );
-        valve.add(
-          createSpringMesh(0.052, 0.15, 5, 0.011, mats.chrome, { position: [0, 2.23, 0] }),
-        );
-        valve.add(
-          createCylinderMesh(0.05, 0.05, 0.045, mats.steelDark, { position: [0, 2.335, 0], radialSegments: 12 }),
-        );
-        valvetrain.add(valve);
-        pair.push(valve);
-      }
-      valves.push(pair);
-    }
-    setPartId(valvetrain, 'camshaft');
-    root.add(valvetrain);
-
-    /* --------------------- 主油道（加圧ライン）・各ブランチ --------------------- */
-    const gallery = new THREE.Group();
-    gallery.name = 'oil-gallery';
-    const oilPipeMat = mats.oil;
-    // ポンプ → フィルタ
-    gallery.add(
-      createTubeMesh(
-        createCurve(
-          [
-            [PUMP_X + 0.26, 0.98, 0.36],
-            [-0.2, 1.04, 0.42],
-            [0.6, 1.08, 0.42],
-            [1.3, 1.1, 0.4],
-            [FLT_X, 1.18, 0.34],
-          ],
-          false,
-          0.4,
-        ),
-        0.042,
-        oilPipeMat,
-        { tubularSegments: 48, radialSegments: 8 },
-      ),
-    );
-    // フィルタ → クーラ
-    gallery.add(
-      createTubeMesh(
-        createCurve(
-          [
-            [FLT_X, 1.18, 0.32],
-            [FLT_X + 0.07, 1.08, 0.37],
-            [CLR_X, 0.99, 0.38],
-          ],
-          false,
-          0.4,
-        ),
-        0.038,
-        oilPipeMat,
-        { tubularSegments: 16, radialSegments: 8 },
-      ),
-    );
-    // クーラ → 主油道
-    gallery.add(
-      createTubeMesh(
-        createCurve(
-          [
-            [CLR_X, 0.74, 0.36],
-            [1.5, 0.82, 0.3],
-            [1.45, 0.86, 0.24],
-          ],
-          false,
-          0.4,
-        ),
-        0.04,
-        oilPipeMat,
-        { tubularSegments: 16, radialSegments: 8 },
-      ),
-    );
-    // 主油道（左右）
-    gallery.add(
-      createTubeMesh(
-        createCurve(
-          [
-            [1.45, 0.86, 0.23],
-            [0, 0.86, 0.22],
-            [-1.45, 0.86, 0.23],
-          ],
-          false,
-          0.3,
-        ),
-        0.05,
-        oilPipeMat,
-        { tubularSegments: 36, radialSegments: 8 },
-      ),
-    );
-    // 主軸受への枝
-    for (const x of [-1.4, -0.7, 0, 0.7, 1.4]) {
-      gallery.add(
-        createTubeMesh(
-          createCurve(
-            [
-              [x, 0.86, 0.22],
-              [x, 0.95, 0.14],
-              [x, 1.0, 0.05],
-            ],
-            false,
-            0.4,
-          ),
-          0.03,
-          oilPipeMat,
-          { tubularSegments: 12, radialSegments: 6 },
-        ),
-      );
-    }
-    // 左右ライザー（ヘッドへ）
-    for (const s of [-1, 1]) {
-      gallery.add(
-        createTubeMesh(
-          createCurve(
-            [
-              [s * 1.45, 0.86, 0.23],
-              [s * 1.5, 1.3, 0.16],
-              [s * 1.46, 1.9, 0.1],
-              [s * 1.42, 2.12, 0.06],
-            ],
-            false,
-            0.4,
-          ),
-          0.04,
-          oilPipeMat,
-          { tubularSegments: 28, radialSegments: 8 },
-        ),
-      );
-    }
-    // ヘッド内の油道
-    gallery.add(
-      createTubeMesh(
-        createCurve(
-          [
-            [-1.42, 2.12, 0.06],
-            [-0.7, 2.24, 0.02],
-            [0, 2.26, 0.02],
-            [0.7, 2.24, 0.02],
-            [1.42, 2.12, 0.06],
-          ],
-          false,
-          0.35,
-        ),
-        0.035,
-        oilPipeMat,
-        { tubularSegments: 32, radialSegments: 8 },
-      ),
-    );
-    // カム・バルブ機構への噴射ノズル
-    for (let i = 0; i < CYL_X.length; i++) {
-      gallery.add(
-        createTubeMesh(
-          createCurve(
-            [
-              [CYL_X[i], 2.25, 0.03],
-              [CYL_X[i], 2.2, 0.08],
-              [CYL_X[i], 2.12, 0.12],
-            ],
-            false,
-            0.4,
-          ),
-          0.018,
-          oilPipeMat,
-          { tubularSegments: 10, radialSegments: 6 },
-        ),
-      );
-    }
-    setPartId(gallery, 'oil-gallery');
-    root.add(gallery);
-
-    // 重力還油通路（ヘッド两端 → パン）
-    const returns = new THREE.Group();
-    returns.name = 'oil-return';
-    for (const s of [-1, 1]) {
-      returns.add(
-        createTubeMesh(
-          createCurve(
-            [
-              [s * 1.36, 2.02, 0.04],
-              [s * 1.28, 1.5, 0.26],
-              [s * 1.18, 1.0, 0.34],
-              [s * 1.02, 0.66, 0.32],
-              [s * 0.94, 0.42, 0.2],
-            ],
-            false,
-            0.45,
-          ),
-          0.042,
-          oilPipeMat,
-          { tubularSegments: 28, radialSegments: 8 },
-        ),
-      );
-    }
-    root.add(returns);
+    /* ----------------------------- アニメーション対象ノード ----------------------------- */
+    const oilSurface = model.find('pan_oil');
+    const crankGroup = model.find('crank_rotating');
+    const camGroup = model.find('camshaft_group');
+    const driveGear = model.find('crank_drive_gear');
+    const pumpGear = model.find('pump_gear');
+    const outerRotor = model.find('pump_rotor_outer');
+    const innerRotor = model.find('pump_rotor_inner');
+    const pistons = [0, 1, 2, 3].map((i) => model.find(`piston_${i}`));
+    const rods = [0, 1, 2, 3].map((i) => model.find(`rod_${i}`));
+    const valves: THREE.Object3D[][] = [0, 1, 2, 3].map((i) => [
+      model.find(`valve_${i}_0`),
+      model.find(`valve_${i}_1`),
+    ]);
 
     /* ----------------------------- 計器パネル（右） ----------------------------- */
     const gaugePanel = new THREE.Group();
     gaugePanel.name = 'oil-gauge-panel';
     gaugePanel.position.set(2.45, 1.88, 0.42);
     gaugePanel.rotation.y = 0.34;
-    gaugePanel.add(createBoxMesh([1.12, 0.68, 0.06], mats.plastic, { position: [0, 0, -0.055] }));
     const gauge = createPressureGauge(mats, 0.27);
     gauge.group.position.set(-0.28, 0.0, 0.0);
     gaugePanel.add(gauge.group);
@@ -863,16 +430,12 @@ export const lubricationScene: SceneDefinition = {
     gaugePanel.add(lamp.group);
     textures.push(...lamp.textures);
     root.add(gaugePanel);
-    root.add(
-      createBoxMesh([0.95, 0.05, 0.05], mats.steelDark, { position: [1.92, 1.76, 0.36], rotation: [0, 0.34, 0] }),
-    );
 
     /* ----------------------------- 計器パネル（左：粘度・働き） ----------------------------- */
     const infoPanel = new THREE.Group();
     infoPanel.name = 'oil-info-panel';
     infoPanel.position.set(-2.3, 1.45, 0.42);
     infoPanel.rotation.y = 0.34;
-    infoPanel.add(createBoxMesh([1.3, 1.5, 0.06], mats.plastic, { position: [0, 0, -0.055] }));
     const viscosityPanel = createViscosityPanel(mats, 0.8);
     viscosityPanel.group.position.set(-0.4, 0.0, 0.02);
     setPartId(viscosityPanel.group, 'viscosity');
@@ -884,11 +447,8 @@ export const lubricationScene: SceneDefinition = {
     infoPanel.add(plaque.group);
     textures.push(...plaque.textures);
     root.add(infoPanel);
-    root.add(
-      createBoxMesh([0.42, 0.05, 0.05], mats.steelDark, { position: [-1.76, 1.15, 0.33], rotation: [0, 0.34, 0] }),
-    );
 
-    /* ----------------------------- 油流パーティクル ----------------------------- */
+    /* ----------------------------- 油流パーティクル（動的エフェクト） ----------------------------- */
     const flows: Flow[] = [];
     const flowPoint = new THREE.Vector3();
 
@@ -926,16 +486,16 @@ export const lubricationScene: SceneDefinition = {
         [-0.85, 0.24, 0.12],
         [PUMP_X, 0.24, 0.12],
         [PUMP_X, 0.56, 0.05],
-        [PUMP_X, PUMP_Y, PUMP_Z + 0.02],
+        [PUMP_X, PUMP_Y, 0.36],
         [PUMP_X + 0.26, 0.98, 0.36],
         [0.3, 1.05, 0.42],
         [1.3, 1.1, 0.4],
-        [FLT_X, 1.18, 0.34],
-        [FLT_X, 1.5, 0.32],
-        [FLT_X, 1.8, 0.32],
-        [FLT_X, 1.2, 0.33],
-        [FLT_X, 0.98, 0.37],
-        [CLR_X, 0.78, 0.38],
+        [1.82, 1.18, 0.34],
+        [1.82, 1.5, 0.32],
+        [1.82, 1.8, 0.32],
+        [1.82, 1.2, 0.33],
+        [1.82, 0.98, 0.37],
+        [1.82, 0.78, 0.38],
         [1.5, 0.82, 0.3],
         [1.45, 0.86, 0.24],
         [0.0, 0.86, 0.22],
@@ -1042,14 +602,14 @@ export const lubricationScene: SceneDefinition = {
           const pinY = CRANK_Y + CRANK_RADIUS * Math.cos(ang);
           const pinZ = CRANK_RADIUS * Math.sin(ang);
           const pistonY = CRANK_Y + pistonOffset(ang, CRANK_RADIUS, ROD_LENGTH);
-          pistons[i].position.y = pistonY;
+          pistons[i].position.set(CYL_X[i], pistonY, BORE_Z);
           const rod = rods[i];
           rod.position.set(CYL_X[i], pinY, pinZ);
           rodDir.set(0, pistonY - pinY, BORE_Z - pinZ).normalize();
           rod.quaternion.setFromUnitVectors(UP, rodDir);
           const state = valveStateOf(normalizeCrankAngle((ang * 180) / Math.PI));
-          valves[i][0].position.y = state.intake ? -0.05 : 0;
-          valves[i][1].position.y = state.exhaust ? -0.05 : 0;
+          valves[i][0].position.set(CYL_X[i] - 0.12, state.intake ? -0.05 : 0, 0.1);
+          valves[i][1].position.set(CYL_X[i] + 0.12, state.exhaust ? -0.05 : 0, 0.1);
         }
 
         // 油流：速度 = rpm（流量）× 油温（粘度が低いほど流れやすい）× 油量
@@ -1093,6 +653,7 @@ export const lubricationScene: SceneDefinition = {
         for (const tex of textures) tex.dispose();
         disposeObject(root);
         disposeMaterials(mats);
+        disposeMaterials(extraMaterials);
       },
     };
   },

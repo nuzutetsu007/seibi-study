@@ -1,0 +1,101 @@
+# inspect-01 点検整備の基礎 — 整備车间（Sculta-Pipe）
+# 坐标约定：sculta x = three.x, sculta y = -three.z, sculta z = three.y（单位：米）
+# 动态件（three.js）：举升机滑台（lift_carriage）、整车（car，随举升升降）、
+#   前照灯/尾灯灯泡（createLamp）、記錄簿/点檢種別说明板（CanvasTexture）。
+
+# ---------------- 材质宏（与 core/materials.ts PALETTE 对齐） ----------------
+def steel(m) = m | mat("steel", color=(0.604, 0.651, 0.698), metallic=0.85, roughness=0.35)
+def steelDark(m) = m | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+def darkMetal(m) = m | mat("darkMetal", color=(0.169, 0.204, 0.251), metallic=0.6, roughness=0.55)
+def aluminum(m) = m | mat("aluminum", color=(0.761, 0.792, 0.827), metallic=0.9, roughness=0.28)
+def chrome(m) = m | mat("chrome", color=(0.875, 0.902, 0.933), metallic=0.95, roughness=0.15)
+def rubber(m) = m | mat("rubber", color=(0.106, 0.122, 0.149), metallic=0.0, roughness=0.95)
+def plastic(m) = m | mat("plastic", color=(0.165, 0.188, 0.22), metallic=0.15, roughness=0.7)
+def copper(m) = m | mat("copper", color=(0.753, 0.478, 0.227), metallic=0.9, roughness=0.35)
+def glass(m) = m | mat("glass", color=(0.561, 0.831, 0.910), metallic=0.1, roughness=0.08, alpha=0.18)
+def floorMat(m) = m | mat("floor", color=(0.078, 0.102, 0.133), metallic=0.25, roughness=0.85)
+def benchMat(m) = m | mat("bench", color=(0.122, 0.153, 0.204), metallic=0.4, roughness=0.6)
+def carBody(m) = m | mat("car_body", color=(0.184, 0.435, 0.561), metallic=0.45, roughness=0.5)
+def oilMat(m) = m | mat("oil", color=(0.961, 0.647, 0.141), metallic=0.1, roughness=0.25, alpha=0.8, emissive=(0.961, 0.647, 0.141), emissive_strength=0.45)
+def coolantMat(m) = m | mat("coolant", color=(0.310, 0.702, 0.910), metallic=0.1, roughness=0.25, alpha=0.8, emissive=(0.310, 0.702, 0.910), emissive_strength=0.4)
+
+# ---------------- 车间：地台 + 后墙 + 踢脚板 ----------------
+floor_slab = floorMat(box(9, 7, 0.12, at=(0, 0, -0.06)))
+workshop_wall = plastic(box(9, 0.12, 3, at=(0, 3.2, 1.5)))
+workshop_skirt = steelDark(box(8.4, 0.08, 0.12, at=(0, 3.1, 0.06)))
+
+# ---------------- 双立柱举升机（立柱/顶梁/底座 = 静态） ----------------
+lift_post_a = steelDark(box(0.24, 0.2, 2.5, at=(0.6, -1.32, 1.25)))
+lift_post_b = steelDark(box(0.24, 0.2, 2.5, at=(0.6, 0.92, 1.25)))
+lift_base_a = darkMetal(box(0.5, 0.5, 0.12, at=(0.6, -1.32, 0.06)))
+lift_base_b = darkMetal(box(0.5, 0.5, 0.12, at=(0.6, 0.92, 0.06)))
+lift_top_beam = steelDark(box(0.3, 2.44, 0.16, at=(0.6, -0.2, 2.5)))
+
+# ---------------- 滑台（动态：随リフト升降） ----------------
+carriage_bar = steel(box(0.34, 2.12, 0.24, at=(0.6, -0.2, 0.12)))
+carriage_arm_a = steel(box(1.0, 0.16, 0.1, at=(0.05, 0.3, 0.28)))
+carriage_arm_b = steel(box(1.0, 0.16, 0.1, at=(0.05, -0.7, 0.28)))
+carriage_arm_c = steel(box(1.0, 0.16, 0.1, at=(1.15, 0.3, 0.28)))
+carriage_arm_d = steel(box(1.0, 0.16, 0.1, at=(1.15, -0.7, 0.28)))
+group("lift_carriage", ["carriage_bar", "carriage_arm_a", "carriage_arm_b", "carriage_arm_c", "carriage_arm_d"])
+
+# ---------------- 整车外壳（刚体，随举升升降） ----------------
+car_body_lower = carBody(box(3, 1.46, 0.5, at=(0.6, -0.2, 0.62)))
+car_glass = glass(box(1.5, 1.34, 0.36, at=(0.5, -0.2, 1.06)))
+car_roof = carBody(box(1.42, 1.3, 0.1, at=(0.5, -0.2, 1.28)))
+car_bumper_f = darkMetal(box(0.16, 1.4, 0.24, at=(2.12, -0.2, 0.5)))
+car_bumper_r = darkMetal(box(0.16, 1.4, 0.24, at=(-0.92, -0.2, 0.5)))
+
+# 4 个车轮（轮胎 / 轮辋 / 轮辋唇 / 轮毂）；轮胎节点 tire_0 = 前左轮（partId tire）
+_wheel_at = [(1.55, -0.92, 0.32), (1.55, 0.52, 0.32), (-0.35, -0.92, 0.32), (-0.35, 0.52, 0.32)]
+_tire = rubber(cyl(0.32, 0.22, segs=20, axis=y))
+inst(_tire, at=_wheel_at, group="car")
+_rim = aluminum(cyl(0.1984, 0.1848, segs=20, axis=y))
+inst(_rim, at=_wheel_at, group="car")
+_rimlip = steelDark(cyl(0.2024, 0.198, segs=20, axis=y))
+inst(_rimlip, at=_wheel_at, group="car")
+_hub = steelDark(cyl(0.064, 0.2244, segs=14, axis=y))
+inst(_hub, at=_wheel_at, group="car")
+
+group("car", [
+  "car_body_lower", "car_glass", "car_roof", "car_bumper_f", "car_bumper_r"
+])
+
+# ---------------- 工作台（日常点检物品用） ----------------
+bench_top = benchMat(box(2.9, 0.8, 0.08, at=(-2.3, 2.7, 0.85)))
+bench_leg_a = darkMetal(box(0.08, 0.08, 0.81, at=(-0.93, 2.38, 0.405)))
+bench_leg_b = darkMetal(box(0.08, 0.08, 0.81, at=(-0.93, 3.02, 0.405)))
+bench_leg_c = darkMetal(box(0.08, 0.08, 0.81, at=(-3.67, 2.38, 0.405)))
+bench_leg_d = darkMetal(box(0.08, 0.08, 0.81, at=(-3.67, 3.02, 0.405)))
+bench_shelf = darkMetal(box(2.7, 0.6, 0.05, at=(-2.3, 2.7, 0.357)))
+group("work_bench", [
+  "bench_top", "bench_leg_a", "bench_leg_b", "bench_leg_c", "bench_leg_d", "bench_shelf"
+])
+
+# ---------------- エンジン・オイル（软瓶） ----------------
+oil_shell = steelDark(cyl(0.13, 0.3108, segs=20, at=(-2.55, 2.7, 1.0154)))
+oil_shoulder = steelDark(cone(0.13, 0.0494, 0.0588, at=(-2.55, 2.7, 1.2002)))
+oil_neck = steelDark(cyl(0.0494, 0.0504, segs=16, at=(-2.55, 2.7, 1.2548)))
+oil_liquid = oilMat(cyl(0.1196, 0.1607, segs=20, at=(-2.55, 2.7, 0.9804)))
+group("oil_container", ["oil_shell", "oil_shoulder", "oil_neck", "oil_liquid"])
+
+# ---------------- 冷却水（油桶） ----------------
+coolant_shell = darkMetal(cyl(0.17, 0.34, segs=20, at=(-1.95, 2.7, 1.03)))
+coolant_rib_a = darkMetal(torus(0.17068, 0.00374, segs=20, at=(-1.95, 2.7, 0.962)))
+coolant_rib_b = darkMetal(torus(0.17068, 0.00374, segs=20, at=(-1.95, 2.7, 1.098)))
+coolant_liquid = coolantMat(cyl(0.1598, 0.2237, segs=20, at=(-1.95, 2.7, 0.9968)))
+group("coolant_container", ["coolant_shell", "coolant_rib_a", "coolant_rib_b", "coolant_liquid"])
+
+# ---------------- ウインドウォッシャ液（软瓶） ----------------
+washer_shell = plastic(cyl(0.11, 0.2812, segs=20, at=(-1.35, 2.7, 1.0006)))
+washer_shoulder = plastic(cone(0.11, 0.0418, 0.0532, at=(-1.35, 2.7, 1.1678)))
+washer_neck = plastic(cyl(0.0418, 0.0456, segs=16, at=(-1.35, 2.7, 1.2172)))
+washer_liquid = glass(cyl(0.1012, 0.1322, segs=20, at=(-1.35, 2.7, 0.9461)))
+group("washer_container", ["washer_shell", "washer_shoulder", "washer_neck", "washer_liquid"])
+
+# ---------------- 蓄电池 ----------------
+battery_body = plastic(box(0.46, 0.26, 0.3, at=(-3.2, 2.7, 1.01)))
+battery_cap = plastic(box(0.4416, 0.2496, 0.036, at=(-3.2, 2.7, 1.154)))
+battery_term_neg = copper(cyl(0.035, 0.08, segs=12, at=(-3.338, 2.7, 1.2)))
+battery_term_pos = copper(cyl(0.035, 0.08, segs=12, at=(-3.062, 2.7, 1.2)))
+group("battery", ["battery_body", "battery_cap", "battery_term_neg", "battery_term_pos"])

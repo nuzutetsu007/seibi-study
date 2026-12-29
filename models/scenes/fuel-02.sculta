@@ -1,0 +1,168 @@
+# fuel-02 電子制御燃料噴射（EFI）— Sculta-Pipe
+# 坐标约定：sculta x = three.x, sculta y = -three.z, sculta z = three.y（单位：米）
+# 动态件（three.js）：噴射ミスト cone、信号/制御/燃料/噴射の粒子、LED、タンク液面、
+#   エアフロ・フラップ（pivot 回転）、スロットル・プレート（pivot 回転）、
+#   クランク角ホイール（pivot 回転）、吸気バルブ（pivot 昇降）。
+
+def st(x) = x | mat("steel", color=(0.604, 0.651, 0.698), metallic=0.85, roughness=0.35)
+def sd(x) = x | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+def dm(x) = x | mat("darkMetal", color=(0.169, 0.204, 0.251), metallic=0.6, roughness=0.55)
+def ci(x) = x | mat("castIron", color=(0.290, 0.318, 0.357), metallic=0.5, roughness=0.75)
+def al(x) = x | mat("aluminum", color=(0.761, 0.792, 0.827), metallic=0.9, roughness=0.28)
+def ch(x) = x | mat("chrome", color=(0.875, 0.902, 0.933), metallic=0.95, roughness=0.15)
+def gk(x) = x | mat("glass", color=(0.561, 0.831, 0.910), metallic=0.1, roughness=0.08, alpha=0.18)
+def cw(x) = x | mat("cutaway", color=(0.624, 0.706, 0.784), metallic=0.2, roughness=0.4, alpha=0.14)
+def pl(x) = x | mat("plastic", color=(0.165, 0.188, 0.22), metallic=0.15, roughness=0.7)
+def fl(x) = x | mat("floor", color=(0.078, 0.102, 0.133), metallic=0.25, roughness=0.85)
+def bn(x) = x | mat("bench", color=(0.122, 0.153, 0.204), metallic=0.4, roughness=0.6)
+def fu(x) = x | mat("fuel", color=(0.878, 0.714, 0.290), metallic=0.1, roughness=0.25, emissive=(0.878, 0.714, 0.290), emissive_strength=0.35, alpha=0.86)
+
+# ---------------- 地台 + 背景墙 ----------------
+platform = fl(box(6.2, 3.6, 0.12, at=(0, 0, -0.06)))
+back_wall = bn(box(6.4, 0.12, 2.9, at=(0, 1.82, 1.45)))
+
+# ---------------- エア・クリーナ（吸気入口） ----------------
+cleaner_box = pl(box(0.62, 0.56, 0.56, at=(-2.4, 0, 1.05)))
+cleaner_lid = sd(box(0.66, 0.60, 0.05, at=(-2.4, 0, 1.355)))
+cleaner_snorkel = sd(cone(0.1, 0.12, 0.26, segs=14) | rot(0, 90, 0) | move(-2.84, 0, 1.05))
+cleaner_stand = sd(box(0.3, 0.3, 0.79, at=(-2.4, 0, 0.395)))
+group("air_cleaner", ["cleaner_box", "cleaner_lid", "cleaner_snorkel", "cleaner_stand"])
+
+# ---------------- エアフロ・メータ ----------------
+afm_duct = gk(cyl(0.18, 0.32, segs=18, axis=x, at=(-1.87, 0, 1.05)))
+afm_flange_0 = st(cyl(0.21, 0.04, segs=18, axis=x, at=(-2.03, 0, 1.05)))
+afm_flange_1 = st(cyl(0.21, 0.04, segs=18, axis=x, at=(-1.71, 0, 1.05)))
+afm_flap = al(box(0.02, 0.26, 0.26, at=(-1.87, 0, 1.05)))
+afm_sensor = st(box(0.16, 0.16, 0.12, at=(-1.87, 0, 1.30)))
+group("efi_airflow", ["afm_duct", "afm_flange_0", "afm_flange_1", "afm_sensor"])
+
+# ---------------- 吸気ダクト + スロットル・ボディ ----------------
+intake_duct = sd(cyl(0.14, 0.8, segs=16, axis=x, at=(-1.29, 0, 1.05)))
+tb_barrel = cw(cyl(0.22, 0.3, segs=20, axis=x, at=(-0.7, 0, 1.05)))
+tb_flange_0 = st(cyl(0.2508, 0.04, segs=18, axis=x, at=(-0.87, 0, 1.05)))
+tb_flange_1 = st(cyl(0.2508, 0.04, segs=18, axis=x, at=(-0.53, 0, 1.05)))
+tb_plate_shaft = st(cyl(0.018, 0.44, segs=8, axis=z, at=(-0.7, 0, 1.05)))
+tb_plate_disc = ch(box(0.022, 0.396, 0.396, at=(-0.7, 0, 1.05)))
+group("tb_plate", ["tb_plate_shaft", "tb_plate_disc"])
+tps_body = st(cyl(0.06, 0.12, segs=12, axis=z, at=(-0.7, -0.14, 1.35)))
+tps_cap = st(cyl(0.045, 0.03, segs=12, axis=z, at=(-0.7, -0.14, 1.425)))
+group("efi_throttle", ["tb_barrel", "tb_flange_0", "tb_flange_1", "tps_body", "tps_cap"])
+intake_manifold = al(cyl(0.15, 0.32, segs=16, axis=x, at=(-0.355, 0, 1.05)))
+
+# ---------------- シリンダ・ヘッド + クランクケース ----------------
+head_glass = gk(box(1.0, 0.72, 1.1, at=(0.3, 0, 0.72)))
+crankcase = sd(box(1.04, 0.76, 0.17, at=(0.3, 0, 0.085)))
+
+# 吸気バルブ（pivot 昇降）
+valve_a_head = ch(cone(0.086, 0.1, 0.03, segs=16, at=(0.05, 0, 0.95)))
+valve_a_stem = ch(cyl(0.022, 0.32, segs=8, axis=z, at=(0.05, 0, 1.125)))
+group("valve_a", ["valve_a_head", "valve_a_stem"])
+valve_b_head = ch(cone(0.086, 0.1, 0.03, segs=16, at=(0.55, 0, 0.95)))
+valve_b_stem = ch(cyl(0.022, 0.32, segs=8, axis=z, at=(0.55, 0, 1.125)))
+group("valve_b", ["valve_b_head", "valve_b_stem"])
+
+# ---------------- クランク角センサ用ホイール + センサ ----------------
+crank_disc = st(cyl(0.15, 0.05, segs=18, axis=y, at=(0.3, -0.44, 0.12)))
+crank_tooth_0 = sd(box(0.05, 0.05, 0.05, at=(0.46, -0.44, 0.12)))
+crank_tooth_1 = sd(box(0.05, 0.05, 0.05, at=(0.38, -0.44, 0.2586)))
+crank_tooth_2 = sd(box(0.05, 0.05, 0.05, at=(0.22, -0.44, 0.2586)))
+crank_tooth_3 = sd(box(0.05, 0.05, 0.05, at=(0.14, -0.44, 0.12)))
+crank_tooth_4 = sd(box(0.05, 0.05, 0.05, at=(0.22, -0.44, -0.0186)))
+crank_tooth_5 = sd(box(0.05, 0.05, 0.05, at=(0.38, -0.44, -0.0186)))
+group("crank_wheel", [
+  "crank_disc", "crank_tooth_0", "crank_tooth_1", "crank_tooth_2",
+  "crank_tooth_3", "crank_tooth_4", "crank_tooth_5"
+])
+crank_sensor_body = sd(cyl(0.05, 0.12, segs=12, axis=z, at=(0.56, -0.44, 0.20)))
+crank_sensor_cap = sd(cyl(0.0375, 0.03, segs=12, axis=z, at=(0.56, -0.44, 0.275)))
+temp_sensor_body = sd(cyl(0.05, 0.12, segs=12, axis=z, at=(0.68, -0.22, 1.33)))
+temp_sensor_cap = sd(cyl(0.0375, 0.03, segs=12, axis=z, at=(0.68, -0.22, 1.405)))
+
+# ---------------- フューエル・レール + 圧力レギュレータ ----------------
+rail_tube = st(cyl(0.065, 0.9, segs=14, axis=x, at=(0.3, 0, 1.66)))
+rail_end_0 = st(cyl(0.03575, 0.08, segs=10, axis=x, at=(-0.19, 0, 1.66)))
+rail_end_1 = st(cyl(0.03575, 0.08, segs=10, axis=x, at=(0.79, 0, 1.66)))
+group("efi_rail", ["rail_tube", "rail_end_0", "rail_end_1"])
+
+reg_body = ch(cyl(0.09, 0.2, segs=16, axis=z, at=(0.86, 0, 1.58)))
+reg_cap = sd(cyl(0.05, 0.05, segs=12, axis=z, at=(0.86, 0, 1.705)))
+reg_stub = sd(cyl(0.03, 0.1, segs=10, axis=z, at=(0.86, 0, 1.43)))
+group("efi_regulator", ["reg_body", "reg_cap", "reg_stub"])
+
+# ---------------- インジェクタ（2 気筒ぶん） ----------------
+inj_a_connector = pl(box(0.09, 0.09, 0.07, at=(0.05, 0, 1.62)))
+inj_a_collar = ch(cyl(0.075, 0.03, segs=14, axis=z, at=(0.05, 0, 1.57)))
+inj_a_barrel = st(cyl(0.055, 0.2, segs=14, axis=z, at=(0.05, 0, 1.46)))
+inj_a_nozzle = ch(cone(0.02, 0.05, 0.07, segs=14, at=(0.05, 0, 1.325)))
+inj_a_tip = ch(cyl(0.016, 0.03, segs=8, axis=z, at=(0.05, 0, 1.28)))
+inj_b_connector = pl(box(0.09, 0.09, 0.07, at=(0.55, 0, 1.62)))
+inj_b_collar = ch(cyl(0.075, 0.03, segs=14, axis=z, at=(0.55, 0, 1.57)))
+inj_b_barrel = st(cyl(0.055, 0.2, segs=14, axis=z, at=(0.55, 0, 1.46)))
+inj_b_nozzle = ch(cone(0.02, 0.05, 0.07, segs=14, at=(0.55, 0, 1.325)))
+inj_b_tip = ch(cyl(0.016, 0.03, segs=8, axis=z, at=(0.55, 0, 1.28)))
+group("efi_injector", [
+  "inj_a_connector", "inj_a_collar", "inj_a_barrel", "inj_a_nozzle", "inj_a_tip",
+  "inj_b_connector", "inj_b_collar", "inj_b_barrel", "inj_b_nozzle", "inj_b_tip"
+])
+
+# ---------------- 排気：エキゾーストパイプ / O2 センサ / 三元触媒 / テールパイプ ----------------
+exhaust_pipe = sd(cyl(0.1, 0.52, segs=14, axis=x, at=(1.05, 0, 0.45)))
+pipe_stand = sd(box(0.1, 0.1, 0.35, at=(1.05, 0, 0.175)))
+o2_body = sd(cyl(0.055, 0.14, segs=12, axis=z, at=(1.2, 0, 0.62)))
+o2_cap = sd(cyl(0.041, 0.03, segs=12, axis=z, at=(1.2, 0, 0.705)))
+group("efi_o2", ["o2_body", "o2_cap"])
+
+cat_shell = ci(cyl(0.17, 0.55, segs=18, axis=x, at=(1.66, 0, 0.45)))
+cat_cone_0 = sd(cone(0.1564, 0.09, 0.1, segs=14) | rot(0, 90, 0) | move(1.335, 0, 0.45))
+cat_cone_1 = sd(cone(0.09, 0.1564, 0.1, segs=14) | rot(0, 90, 0) | move(1.985, 0, 0.45))
+cat_band_0 = sd(cyl(0.1768, 0.04, segs=18, axis=x, at=(1.506, 0, 0.45)))
+cat_band_1 = sd(cyl(0.1768, 0.04, segs=18, axis=x, at=(1.814, 0, 0.45)))
+group("efi_catalyst", ["cat_shell", "cat_cone_0", "cat_cone_1", "cat_band_0", "cat_band_1"])
+cat_stand = sd(box(0.14, 0.14, 0.28, at=(1.66, 0, 0.14)))
+tail_pipe = sd(cyl(0.08, 0.5, segs=12, axis=x, at=(2.28, 0, 0.45)))
+
+# ---------------- 燃料タンク（ガラス剖面 + 液面） ----------------
+sup_tank_shell = gk(box(0.7, 0.45, 0.45, at=(-2.4, -1.15, 0.245)))
+sup_tank_liquid = fu(box(0.644, 0.414, 1, at=(-2.4, -1.15, 0.545)))
+sup_tank_strap_0 = sd(box(0.05, 0.48, 0.48, at=(-2.61, -1.15, 0.245)))
+sup_tank_strap_1 = sd(box(0.05, 0.48, 0.48, at=(-2.19, -1.15, 0.245)))
+sup_tank_rim = sd(box(0.76, 0.51, 0.05, at=(-2.4, -1.15, 0.49)))
+sup_tank_filler = sd(cyl(0.06, 0.1, segs=12, axis=z, at=(-2.638, -1.15, 0.55)))
+sup_tank_outlet = sd(cyl(0.045, 0.12, segs=10, axis=x, at=(-2.134, -1.15, 0.07)))
+group("supply_tank", [
+  "sup_tank_shell", "sup_tank_liquid", "sup_tank_strap_0", "sup_tank_strap_1",
+  "sup_tank_rim", "sup_tank_filler", "sup_tank_outlet"
+])
+
+# ---------------- インライン燃料フィルタ ----------------
+sup_filter_canister = gk(cyl(0.11, 0.36, segs=18, axis=x, at=(-1.5, -1.15, 0.35)))
+sup_filter_element = al(cyl(0.066, 0.2232, segs=14, axis=x, at=(-1.5, -1.15, 0.35)))
+sup_filter_cap_0 = st(cyl(0.1166, 0.05, segs=18, axis=x, at=(-1.68, -1.15, 0.35)))
+sup_filter_cap_1 = st(cyl(0.1166, 0.05, segs=18, axis=x, at=(-1.32, -1.15, 0.35)))
+sup_filter_nipple_0 = st(cyl(0.05, 0.1, segs=10, axis=x, at=(-1.73, -1.15, 0.35)))
+sup_filter_nipple_1 = st(cyl(0.05, 0.1, segs=10, axis=x, at=(-1.27, -1.15, 0.35)))
+group("supply_filter", [
+  "sup_filter_canister", "sup_filter_element", "sup_filter_cap_0",
+  "sup_filter_cap_1", "sup_filter_nipple_0", "sup_filter_nipple_1"
+])
+filter_stand = sd(box(0.1, 0.1, 0.24, at=(-1.5, -1.15, 0.12)))
+
+# ---------------- 燃料配管（タンク → フィルタ → レール） ----------------
+fuel_pipe = sd(tube([
+  (-2.2, -1.15, 0.2), (-1.95, -1.15, 0.32), (-1.5, -1.15, 0.35), (-1.27, -1.15, 0.35),
+  (-1.05, -1.0, 0.5), (-0.85, -0.7, 0.85), (-0.6, -0.3, 1.3), (-0.35, -0.08, 1.58), (-0.22, 0, 1.66)
+], r=0.032))
+
+# ---------------- ECU（板金箱 + ヒートシンク） ----------------
+ecu_case = dm(box(0.86, 0.14, 0.56, at=(1.5, 1.66, 1.5)))
+ecu_fin_0 = al(box(0.03, 0.05, 0.4368, at=(1.2248, 1.755, 1.5)))
+ecu_fin_1 = al(box(0.03, 0.05, 0.4368, at=(1.3624, 1.755, 1.5)))
+ecu_fin_2 = al(box(0.03, 0.05, 0.4368, at=(1.5, 1.755, 1.5)))
+ecu_fin_3 = al(box(0.03, 0.05, 0.4368, at=(1.6376, 1.755, 1.5)))
+ecu_fin_4 = al(box(0.03, 0.05, 0.4368, at=(1.7752, 1.755, 1.5)))
+ecu_connector = al(box(0.532, 0.06, 0.07, at=(1.5, 1.66, 1.185)))
+ecu_marker = al(box(0.05, 0.02, 0.05, at=(1.7924, 1.58, 1.6344)))
+group("efi_ecu", [
+  "ecu_case", "ecu_fin_0", "ecu_fin_1", "ecu_fin_2", "ecu_fin_3", "ecu_fin_4",
+  "ecu_connector", "ecu_marker"
+])

@@ -8,35 +8,43 @@
  */
 import * as THREE from 'three';
 import {
-  createBench,
-  createBoxMesh,
   createGauge,
+  createLamp,
   createMaterials,
   createPlate,
-  createScrewdriver,
-  createWrench,
   defineScene,
   disposeMaterials,
   disposeObject,
-  setPartId,
+  loadScultaModel,
+  type SceneBuildContext,
   type SceneDefinition,
   type SceneInstance,
   type SceneParams,
 } from '../../kit';
 import { clamp } from '../../kit';
-import { createCarShell, createWorkshop, workshopWallZ } from './inspect-a/workshop';
-import {
-  createBoxWrench,
-  createJack,
-  createLugHub,
-  createPliers,
-  createSocketWrench,
-  createTorqueWrench,
-  createWheelChock,
-} from './inspect-a/tools';
 
-const WORKSHOP = { width: 9, depth: 7, wallHeight: 3 };
-const WALL_Z = workshopWallZ(WORKSHOP);
+/** 后墙 z / 工具挂点 z（与 models/scenes/inspect-02.sculta 一致） */
+const WALL_Z = -3.2;
+const WALL_TOOL_Z = WALL_Z + 0.28;
+const TOOL_Y = 1.75;
+/** 轮毂与螺母几何（与模型一致） */
+const HUB_X = 0.9;
+const HUB_Z = -2.2;
+const NUT_TOP_Y = 0.97;
+const NUT_D = 0.074503;
+const NUT_OFFSETS: [number, number][] = [
+  [-NUT_D, NUT_D],
+  [NUT_D, NUT_D],
+  [-NUT_D, -NUT_D],
+  [NUT_D, -NUT_D],
+];
+/** 整车 / 千斤顶 / 顶杆（模型已烘焙 0.55 缩放的千斤顶） */
+const CAR_X = 2.9;
+const CAR_Z = 1.4;
+const JACK_X = 2.7;
+const JACK_Z = 1.98;
+const JACK_RAM_Y = 0.286;
+const JACK_RAM_TRAVEL = 0.231;
 
 const TOOL_IDS = [
   'spanner',
@@ -254,123 +262,92 @@ const scene: SceneDefinition = defineScene({
     },
   ],
 
-  build(): SceneInstance {
+  async build(ctx: SceneBuildContext): Promise<SceneInstance> {
     const mats = createMaterials();
-    const root = new THREE.Group();
-    root.name = 'inspect-02-root';
+    const carBodyMat = new THREE.MeshStandardMaterial({
+      color: 0x8a4a2f,
+      metalness: 0.45,
+      roughness: 0.5,
+    });
+    const driverHandleMat = new THREE.MeshStandardMaterial({
+      color: 0x2f6f8f,
+      metalness: 0.1,
+      roughness: 0.6,
+    });
 
-    /* ---------------- 车间 + 工具墙 ---------------- */
-    root.add(createWorkshop(mats, WORKSHOP));
+    /* ---------------- Sculta 模型：车间 + 工具墙 + 工作台 + 轮毂 + 整车 + 千斤顶 ---------------- */
+    const model = await loadScultaModel('inspect-02', {
+      mats,
+      rootName: 'inspect-02-root',
+      materials: { car_body: carBodyMat, screwdriver_handle: driverHandleMat },
+      autoBindHotspots: false,
+      bindings: {
+        spanner: { partId: 'spanner', pivot: [-2.1, TOOL_Y, WALL_TOOL_Z] },
+        box_wrench: { partId: 'box-wrench', pivot: [-1.4, TOOL_Y, WALL_TOOL_Z] },
+        socket_wrench: { partId: 'socket-wrench', pivot: [-0.7, TOOL_Y + 0.16, WALL_TOOL_Z] },
+        torque_wrench_wall: { partId: 'torque-wrench', pivot: [0.1, TOOL_Y, WALL_TOOL_Z] },
+        screwdriver: { partId: 'screwdriver', pivot: [0.95, TOOL_Y, WALL_TOOL_Z] },
+        pliers: { partId: 'pliers', pivot: [1.6, TOOL_Y, WALL_TOOL_Z] },
+        jack: { partId: 'jack', pivot: [JACK_X, 0, JACK_Z] },
+        jack_ram: { pivot: [JACK_X, JACK_RAM_Y, JACK_Z], noPartId: true },
+        wheel_chock: 'chock',
+        lug_hub: 'torque-wrench',
+        lug_nut_0: { pivot: [HUB_X + NUT_OFFSETS[0]![0], 0.92, HUB_Z + NUT_OFFSETS[0]![1]], noPartId: true },
+        lug_nut_1: { pivot: [HUB_X + NUT_OFFSETS[1]![0], 0.92, HUB_Z + NUT_OFFSETS[1]![1]], noPartId: true },
+        lug_nut_2: { pivot: [HUB_X + NUT_OFFSETS[2]![0], 0.92, HUB_Z + NUT_OFFSETS[2]![1]], noPartId: true },
+        lug_nut_3: { pivot: [HUB_X + NUT_OFFSETS[3]![0], 0.92, HUB_Z + NUT_OFFSETS[3]![1]], noPartId: true },
+        torque_demo: { partId: 'torque-wrench', pivot: [HUB_X + NUT_D * -1, NUT_TOP_Y, HUB_Z + NUT_D] },
+        car: { pivot: [CAR_X, 0, CAR_Z], noPartId: true },
+      },
+      hotspots: ctx.hotspots,
+    });
+    const root = model.root;
 
-    const board = new THREE.Group();
-    board.name = 'pegboard';
-    board.add(createBoxMesh([4.6, 2, 0.06], mats.steelDark, { name: 'pegboard-panel' }));
-    board.position.set(0, 1.75, WALL_Z + 0.14);
-    root.add(board);
+    /* ---------------- 车灯（动态灯泡，挂在 car 组下随车升降） ---------------- */
+    const car = model.find('car');
+    const headlight = createLamp({ color: 0xfff0c0, radius: 0.085, on: false });
+    headlight.group.position.set(1.56, 0.72, 0.48);
+    car.add(headlight.group);
+    const headlightR = createLamp({ color: 0xfff0c0, radius: 0.085, on: false });
+    headlightR.group.position.set(1.56, 0.72, -0.48);
+    car.add(headlightR.group);
+    const tailL = createLamp({ color: 0xff4d4d, radius: 0.06, on: false });
+    tailL.group.position.set(-1.58, 0.72, 0.5);
+    car.add(tailL.group);
+    const tailR = createLamp({ color: 0xff4d4d, radius: 0.06, on: false });
+    tailR.group.position.set(-1.58, 0.72, -0.5);
+    car.add(tailR.group);
 
-    // 工具挂点（墙面 z）
-    const WALL_TOOL_Z = WALL_Z + 0.28;
-    const TOOL_Y = 1.75;
-
+    /* ---------------- 工具聚焦登记（每个工具节点：pivot 为原始组原点） ---------------- */
     interface ToolEntry {
-      group: THREE.Group;
+      group: THREE.Object3D;
       base: THREE.Vector3;
-      baseScale: number;
       focusZ: number;
       cur: number;
     }
     const entries: Record<string, ToolEntry> = {};
-    const register = (
-      id: string,
-      group: THREE.Group,
-      baseScale = 1,
-      focusZ = 0.5,
-    ): void => {
-      entries[id] = { group, base: group.position.clone(), baseScale, focusZ, cur: 0 };
-      root.add(group);
+    const register = (id: string, group: THREE.Object3D, focusZ = 0.5): void => {
+      entries[id] = { group, base: group.position.clone(), focusZ, cur: 0 };
     };
 
-    // スパナ（両口）
-    const spanner = createWrench({ length: 0.52, material: mats.chrome, name: 'spanner' });
-    spanner.position.set(-2.1, TOOL_Y, WALL_TOOL_Z);
-    setPartId(spanner, 'spanner');
-    register('spanner', spanner);
+    register('spanner', model.find('spanner'));
+    register('box-wrench', model.find('box_wrench'));
+    register('socket-wrench', model.find('socket_wrench'));
+    register('torque-wrench', model.find('torque_wrench_wall'));
+    register('screwdriver', model.find('screwdriver'));
+    register('pliers', model.find('pliers'));
+    register('jack', model.find('jack'), 0);
 
-    // めがねレンチ
-    const boxWrench = createBoxWrench(mats, 0.52);
-    boxWrench.position.set(-1.4, TOOL_Y, WALL_TOOL_Z);
-    setPartId(boxWrench, 'box-wrench');
-    register('box-wrench', boxWrench);
+    const lugNuts = [
+      model.find('lug_nut_0'),
+      model.find('lug_nut_1'),
+      model.find('lug_nut_2'),
+      model.find('lug_nut_3'),
+    ];
+    const pivot = model.find('torque_demo');
+    const jackRam = model.find('jack_ram');
 
-    // ソケット・レンチ
-    const socketWrench = createSocketWrench(mats, 0.44);
-    socketWrench.position.set(-0.7, TOOL_Y + 0.16, WALL_TOOL_Z);
-    setPartId(socketWrench, 'socket-wrench');
-    register('socket-wrench', socketWrench);
-
-    // トルク・レンチ（墙上展示）
-    const torqueWall = createTorqueWrench(mats, 0.7);
-    torqueWall.position.set(0.1, TOOL_Y, WALL_TOOL_Z);
-    setPartId(torqueWall, 'torque-wrench');
-    register('torque-wrench', torqueWall);
-
-    // ドライバ / プライヤ
-    const screwdriver = createScrewdriver({ length: 0.46 });
-    screwdriver.position.set(0.95, TOOL_Y, WALL_TOOL_Z);
-    setPartId(screwdriver, 'screwdriver');
-    register('screwdriver', screwdriver);
-
-    const pliers = createPliers(mats, 0.34);
-    pliers.position.set(1.6, TOOL_Y, WALL_TOOL_Z);
-    setPartId(pliers, 'pliers');
-    register('pliers', pliers);
-
-    /* ---------------- 工作台 + 扭矩实演 ---------------- */
-    const bench = createBench({ width: 4.8, depth: 0.8, height: 0.85 });
-    bench.position.set(0, 0, -2.2);
-    root.add(bench);
-    const BENCH_Y = 0.86;
-
-    const hub = createLugHub(mats, 0.17);
-    const HUB_X = 0.9;
-    const HUB_Z = -2.2;
-    hub.group.position.set(HUB_X, BENCH_Y, HUB_Z);
-    setPartId(hub.group, 'torque-wrench');
-    root.add(hub.group);
-
-    const NUT_TOP_Y = BENCH_Y + 0.11;
-
-    // 扭力扳手实演：pivot 放在螺母正上方，套筒套住螺母，绕 Y 转动
-    const pivot = new THREE.Group();
-    pivot.name = 'torque-pivot';
-    const wrenchLen = 0.7;
-    const demoWrench = createTorqueWrench(mats, wrenchLen);
-    demoWrench.position.set(-wrenchLen * 0.4, wrenchLen * 0.13, 0);
-    setPartId(demoWrench, 'torque-wrench');
-    pivot.add(demoWrench);
-    const start = hub.nutPosition(0);
-    pivot.position.set(HUB_X + start[0], NUT_TOP_Y, HUB_Z + start[2]);
-    root.add(pivot);
-
-    /* ---------------- 右侧：整车 + 千斤顶 + 轮挡 ---------------- */
-    const CAR_X = 2.9;
-    const CAR_Z = 1.4;
-    const car = createCarShell(mats, { bodyColor: 0x8a4a2f });
-    car.group.position.set(CAR_X, 0, CAR_Z);
-    root.add(car.group);
-
-    const jack = createJack(mats);
-    jack.group.scale.setScalar(0.55);
-    jack.group.position.set(CAR_X - 0.2, 0, CAR_Z + 0.58);
-    setPartId(jack.group, 'jack');
-    register('jack', jack.group, 0.55, 0);
-
-    const chock = createWheelChock(mats);
-    chock.position.set(CAR_X - 1.47, 0, CAR_Z + 0.72);
-    setPartId(chock, 'chock');
-    root.add(chock);
-
-    /* ---------------- 墙上的说明板 + 仪表 ---------------- */
+    /* ---------------- 墙上的说明板 + 仪表（CanvasTexture，动态） ---------------- */
     const toolPlate = createPlate({
       title: TOOL_PLATE.spanner.title,
       lines: TOOL_PLATE.spanner.lines,
@@ -422,7 +399,7 @@ const scene: SceneDefinition = defineScene({
         e.cur += (target - e.cur) * Math.min(1, dt * 7);
         if (Math.abs(target - e.cur) < 0.001) e.cur = target;
         e.group.position.z = e.base.z + e.cur * e.focusZ;
-        e.group.scale.setScalar(e.baseScale * (1 + e.cur * 0.22));
+        e.group.scale.setScalar(1 + e.cur * 0.22);
       }
       if (tool !== lastTool) {
         lastTool = tool;
@@ -455,13 +432,13 @@ const scene: SceneDefinition = defineScene({
           }
           nutAngles[DIAGONAL_ORDER[k] ?? k] = angle;
         }
-        for (let i = 0; i < 4; i++) hub.setNutAngle(i, nutAngles[i] as number);
+        for (let i = 0; i < 4; i++) lugNuts[i]!.rotation.y = nutAngles[i] as number;
       } else {
-        hub.setNutAngle(0, clamp((torque - 20) / 120, 0, 1) * 0.6);
-        for (let i = 1; i < 4; i++) hub.setNutAngle(i, 0);
+        lugNuts[0]!.rotation.y = clamp((torque - 20) / 120, 0, 1) * 0.6;
+        for (let i = 1; i < 4; i++) lugNuts[i]!.rotation.y = 0;
       }
-      const np = hub.nutPosition(nutIndex);
-      pivot.position.set(HUB_X + np[0], NUT_TOP_Y, HUB_Z + np[2]);
+      const np = NUT_OFFSETS[nutIndex] ?? NUT_OFFSETS[0]!;
+      pivot.position.set(HUB_X + np[0], NUT_TOP_Y, HUB_Z + np[1]);
       pivot.rotation.y = turn;
 
       // 3) 是否在规定扭矩内
@@ -485,9 +462,9 @@ const scene: SceneDefinition = defineScene({
       const jackTarget = params.jack ? 1 : 0;
       jackT += (jackTarget - jackT) * Math.min(1, dt * 3.5);
       if (Math.abs(jackTarget - jackT) < 0.002) jackT = jackTarget;
-      jack.setRaise(jackT);
-      car.group.position.y = jackT * 0.2;
-      car.group.rotation.z = -jackT * 0.012;
+      jackRam.position.set(JACK_X, JACK_RAM_Y + jackT * JACK_RAM_TRAVEL, JACK_Z);
+      car.position.set(CAR_X, jackT * 0.2, CAR_Z);
+      car.rotation.z = -jackT * 0.012;
     };
 
     update(0, 0, { tool: 'spanner', torque: SPEC_TORQUE, diagonal: false, jack: false });

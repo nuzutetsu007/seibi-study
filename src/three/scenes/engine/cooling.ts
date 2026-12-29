@@ -1,9 +1,10 @@
 /**
  * engine-04 冷却装置（ウォータ・ジャケットとラジエータ）
  *
- * 低多边形の水冷エンジン断面：ウォータ・ジャケット（透明流路）/ ウォータ・ポンプ /
- * サーモスタット（弁体断面）/ ラジエータ（管 + フィン）/ 上下水管 / バイパス水路 /
- * 電動ファン / ラジエータ・キャップ（圧力弁の断面）。
+ * 静的形状（断面エンジン・ウォータ・ジャケット・ポンプ・サーモスタット・ラジエータ・
+ * ファン・キャップ・リザーブ・タンク・ホース類）は Sculta モデル
+ * （models/scenes/engine-04.sculta）から読み込む。three.js 側は冷却水の色/流量
+ * アニメーション・流体パーティクル・水温計/警告灯（CanvasTexture）を担当する。
  *
  * 流れ（正文どおり）：
  *   低温：サーモスタット閉 → 冷却水はエンジン内（バイパス水路）だけを循環し、ラジエータへ行かない。
@@ -13,17 +14,8 @@
 import * as THREE from 'three';
 import { PALETTE, createGlowMaterial, createMaterials, disposeMaterials } from '../../core/materials';
 import { thermostatOpening } from '../../core/kinematics';
-import {
-  createBoxMesh,
-  createCylinderMesh,
-  createParticlePoints,
-  createSpringMesh,
-  createTorusMesh,
-  createTubeMesh,
-  disposeObject,
-  setPartId,
-  type Vec3Tuple,
-} from '../../core/parts';
+import { createParticlePoints, disposeObject, type Vec3Tuple } from '../../core/parts';
+import { loadScultaModel } from '../../kit';
 import type { SceneBuildContext, SceneDefinition, SceneInstance } from '../../core/types';
 import {
   createCapPlate,
@@ -298,11 +290,12 @@ export const coolingScene: SceneDefinition = {
     },
   ],
 
-  build(ctx: SceneBuildContext): SceneInstance {
+  async build(ctx: SceneBuildContext): Promise<SceneInstance> {
     const mats = createMaterials();
     const root = new THREE.Group();
     root.name = 'engine-04-root';
     const textures: THREE.Texture[] = [];
+    const extraMaterials: THREE.Material[] = [];
 
     /* ----------------------- ホットスポット用アンカー ----------------------- */
     // hotspot.position を基準位置とし、毎フレーム layoutLabels() が画面空間で避让する
@@ -315,382 +308,71 @@ export const coolingScene: SceneDefinition = {
     const jacketMat = createGlowMaterial(PALETTE.coolant, 0.45, { opacity: 0.34, transparent: true });
     const hotPipeMat = createGlowMaterial(PALETTE.coolant, 0.5, { opacity: 0.92, transparent: true });
     const coldPipeMat = createGlowMaterial(PALETTE.coolant, 0.5, { opacity: 0.92, transparent: true });
-    const bypassMat = createGlowMaterial(PALETTE.coolant, 0.5, { opacity: 0.9, transparent: true });
-    const jacketMeshes: THREE.Mesh[] = [];
-    const hotMeshes: THREE.Mesh[] = [];
-    const coldMeshes: THREE.Mesh[] = [];
+    extraMaterials.push(jacketMat, hotPipeMat, coldPipeMat);
 
-    /* -------------------------- エンジン本体（断面） -------------------------- */
-    const shell = new THREE.Group();
-    shell.name = 'engine-shell';
-    // シリンダ・ブロック
-    shell.add(createBoxMesh([1.72, 1.5, 0.1], mats.steelDark, { position: [-1.1, 1.45, -0.5] }));
-    shell.add(createBoxMesh([0.1, 1.5, 1.02], mats.steelDark, { position: [-1.97, 1.45, 0] }));
-    shell.add(createBoxMesh([0.1, 1.5, 1.02], mats.steelDark, { position: [-0.23, 1.45, 0] }));
-    shell.add(createBoxMesh([1.72, 0.08, 1.02], mats.steelDark, { position: [-1.1, 0.72, 0] }));
-    // シリンダ・ヘッド
-    shell.add(createBoxMesh([1.72, 0.46, 0.1], mats.steelDark, { position: [-1.1, 2.43, -0.5] }));
-    shell.add(createBoxMesh([0.1, 0.46, 1.02], mats.steelDark, { position: [-1.97, 2.43, 0] }));
-    shell.add(createBoxMesh([0.1, 0.46, 1.02], mats.steelDark, { position: [-0.23, 2.43, 0] }));
-    shell.add(createBoxMesh([1.72, 0.08, 0.34], mats.steelDark, { position: [-1.1, 2.7, -0.34] }));
-    // シリンダ・ライナ（水套の中の円筒）
-    for (const x of JACKET_X) {
-      shell.add(
-        createCylinderMesh(0.21, 0.21, 0.85, mats.steelDark, {
-          position: [x, 1.42, 0],
-          radialSegments: 18,
-          openEnded: true,
-        }),
-      );
-    }
-    root.add(shell);
-
-    /* ----------------------------- ウォータ・ジャケット ----------------------------- */
-    const jacket = new THREE.Group();
-    jacket.name = 'water-jacket';
-    for (const x of JACKET_X) {
-      const cyl = createCylinderMesh(0.29, 0.29, 1.0, jacketMat, {
-        position: [x, 1.42, 0],
-        radialSegments: 22,
-      });
-      jacket.add(cyl);
-      jacketMeshes.push(cyl);
-    }
-    const headJacket = createBoxMesh([1.5, 0.3, 0.84], jacketMat, { position: [-1.1, 2.38, 0] });
-    jacket.add(headJacket);
-    jacketMeshes.push(headJacket);
-    setPartId(jacket, 'water-jacket');
-    root.add(jacket);
-
-    /* ----------------------------- ウォータ・ポンプ ----------------------------- */
-    const pump = new THREE.Group();
-    pump.name = 'water-pump';
-    // ハウジング（前面ガラス窓 → インペラが見える）
-    pump.add(
-      createCylinderMesh(0.25, 0.25, 0.2, mats.steelDark, {
-        position: [PUMP.x, PUMP.y, PUMP.z - 0.05],
-        rotation: [Math.PI / 2, 0, 0],
-        radialSegments: 26,
-      }),
-    );
-    const pumpWindow = new THREE.Mesh(new THREE.CircleGeometry(0.21, 26), mats.glass);
-    pumpWindow.position.set(PUMP.x, PUMP.y, PUMP.z + 0.055);
-    pump.add(pumpWindow);
-    pump.add(createTorusMesh(0.235, 0.025, mats.chrome, { position: [PUMP.x, PUMP.y, PUMP.z + 0.05] }));
-    // インペラ（羽根 6 枚）
-    const impeller = new THREE.Group();
-    impeller.name = 'pump-impeller';
-    impeller.position.set(PUMP.x, PUMP.y, PUMP.z + 0.045);
-    const bladeGeo = new THREE.BoxGeometry(0.045, 0.19, 0.028);
-    bladeGeo.translate(0, 0.125, 0);
-    for (let i = 0; i < 6; i++) {
-      const blade = new THREE.Mesh(bladeGeo, mats.chrome);
-      blade.rotation.z = (i * Math.PI * 2) / 6;
-      impeller.add(blade);
-    }
-    impeller.add(
-      createCylinderMesh(0.05, 0.05, 0.07, mats.steelDark, {
-        rotation: [Math.PI / 2, 0, 0],
-        radialSegments: 12,
-      }),
-    );
-    pump.add(impeller);
-    // ポンプ側プーリ（ベルトでクランクと連結）
-    const pumpPulley = new THREE.Group();
-    pumpPulley.position.set(PUMP.x, PUMP.y, 0.32);
-    pumpPulley.add(
-      createCylinderMesh(0.27, 0.27, 0.085, mats.steelDark, {
-        rotation: [Math.PI / 2, 0, 0],
-        radialSegments: 24,
-      }),
-    );
-    pumpPulley.add(createBoxMesh([0.05, 0.24, 0.12], mats.chrome, { position: [0, 0.07, 0] }));
-    pump.add(pumpPulley);
-    // 吐出し（ブロック内へ）
-    const pumpOutlet = createTubeMesh(
-      [
-        [PUMP.x + 0.08, PUMP.y + 0.22, PUMP.z - 0.02],
-        [-1.72, 1.3, 0.36],
-        [-1.62, 1.5, 0.2],
-        [-1.6, 1.72, 0.08],
-      ],
-      0.07,
-      hotPipeMat,
-      { tubularSegments: 24, radialSegments: 8 },
-    );
-    pump.add(pumpOutlet);
-    hotMeshes.push(pumpOutlet);
-    setPartId(pump, 'water-pump');
-    root.add(pump);
-
-    // クランク・プーリ + ベルト（ポンプとの連結が見える）
-    const crankPulley = new THREE.Group();
-    crankPulley.position.set(-1.2, 0.5, 0.32);
-    crankPulley.add(
-      createCylinderMesh(0.22, 0.22, 0.09, mats.steelDark, {
-        rotation: [Math.PI / 2, 0, 0],
-        radialSegments: 22,
-      }),
-    );
-    crankPulley.add(createBoxMesh([0.05, 0.2, 0.13], mats.chrome, { position: [0, 0.06, 0] }));
-    root.add(crankPulley);
-    const belt = createTubeMesh(
-      [
-        [-1.85, 1.25, 0.32],
-        [-1.68, 1.2, 0.32],
-        [-1.06, 0.71, 0.32],
-        [-0.96, 0.5, 0.32],
-        [-1.2, 0.26, 0.32],
-        [-1.34, 0.29, 0.32],
-        [-1.85, 0.65, 0.32],
-        [-2.15, 0.95, 0.32],
-      ],
-      0.03,
-      mats.rubber,
-      { tubularSegments: 72, radialSegments: 6, closed: true, tension: 0.3 },
-    );
-    belt.name = 'drive-belt';
-    root.add(belt);
-
-    /* ----------------------------- サーモスタット ----------------------------- */
-    const thermo = new THREE.Group();
-    thermo.name = 'thermostat';
-    // 入口（ヘッドから）
-    const thermoInlet = createTubeMesh(
-      [
-        [-0.4, 2.25, 0.05],
-        [-0.3, 2.24, 0.11],
-        [-0.25, 2.24, 0.14],
-      ],
-      0.085,
-      hotPipeMat,
-      { tubularSegments: 10, radialSegments: 10 },
-    );
-    thermo.add(thermoInlet);
-    hotMeshes.push(thermoInlet);
-    // 透明ハウジング
-    thermo.add(
-      createCylinderMesh(0.18, 0.18, 0.34, mats.glass, {
-        position: [THERMO.x, THERMO.y, THERMO.z],
-        rotation: [0, 0, Math.PI / 2],
-        radialSegments: 22,
-      }),
-    );
-    // 弁座
-    thermo.add(
-      createTorusMesh(0.135, 0.02, mats.chrome, {
-        position: [THERMO.x - 0.14, THERMO.y, THERMO.z],
-        rotation: [0, Math.PI / 2, 0],
-      }),
-    );
-    // 弁体（開度で +x 方向へ移動）
-    const thermoValve = new THREE.Group();
-    thermoValve.name = 'thermostat-valve';
-    thermoValve.position.set(THERMO.x - 0.13, THERMO.y, THERMO.z);
-    thermoValve.add(
-      createCylinderMesh(0.128, 0.128, 0.035, mats.chrome, {
-        rotation: [0, 0, Math.PI / 2],
-        radialSegments: 20,
-      }),
-    );
-    thermoValve.add(
-      createCylinderMesh(0.02, 0.02, 0.16, mats.steelDark, {
-        position: [0.11, 0, 0],
-        rotation: [0, 0, Math.PI / 2],
-        radialSegments: 10,
-      }),
-    );
-    thermo.add(thermoValve);
-    // ワックス・カプセル（温度で膨張）とスプリング
-    const wax = createCylinderMesh(0.06, 0.06, 0.14, mats.copper, {
-      position: [THERMO.x + 0.09, THERMO.y, THERMO.z],
-      rotation: [0, 0, Math.PI / 2],
-      radialSegments: 16,
+    /* ------------------------------ Sculta モデル ------------------------------ */
+    const model = await loadScultaModel('engine-04', {
+      mats,
+      rootName: 'engine-04-model',
+      materials: {
+        jacket_fluid: jacketMat,
+        hot_pipe: hotPipeMat,
+        cold_pipe: coldPipeMat,
+      },
+      bindings: {
+        water_jacket: 'water-jacket',
+        water_pump: 'water-pump',
+        pump_impeller: { pivot: [PUMP.x, PUMP.y, PUMP.z + 0.045], noPartId: true },
+        pump_pulley: { pivot: [PUMP.x, PUMP.y, 0.32], noPartId: true },
+        crank_pulley: { pivot: [-1.2, 0.5, 0.32], noPartId: true },
+        thermostat: 'thermostat',
+        thermo_valve: { pivot: [THERMO.x - 0.13, THERMO.y, THERMO.z], noPartId: true },
+        thermo_wax: { pivot: [THERMO.x + 0.09, THERMO.y, THERMO.z], noPartId: true },
+        upper_hose: 'coolant',
+        lower_hose: 'coolant',
+        reserve_tank: 'coolant',
+        reserve_fluid: { pivot: [1.86, 0.89, 0.9], noPartId: true },
+        bypass_hose: 'bypass',
+        radiator: 'radiator',
+        cooling_fan: 'cooling-fan',
+        fan_blades: { pivot: [FAN.x, FAN.y, FAN.z + 0.02], noPartId: true },
+        fan_fail_ring: { noPartId: true },
+        radiator_cap: 'radiator-cap',
+        cap_shell: { noPartId: true },
+        cap_inner: { noPartId: true },
+      },
+      hotspots: ctx.hotspots,
     });
-    wax.name = 'thermostat-wax';
-    thermo.add(wax);
-    thermo.add(
-      createSpringMesh(0.11, 0.2, 5, 0.014, mats.chrome, {
-        position: [THERMO.x - 0.02, THERMO.y, THERMO.z],
-        rotation: [0, 0, Math.PI / 2],
-      }),
-    );
-    setPartId(thermo, 'thermostat');
-    root.add(thermo);
+    root.add(model.root);
 
-    /* ----------------------------- 上部ホース（ラジエータへ） ----------------------------- */
-    const upperHose = createTubeMesh(
-      [
-        [0.05, 2.26, 0.17],
-        [0.22, 2.45, 0.34],
-        [0.5, 2.66, 0.62],
-        [0.82, 2.68, 0.88],
-        [0.98, 2.54, 0.94],
-        [RAD.x, 2.46, RAD.z],
-      ],
-      0.075,
-      hotPipeMat,
-      { tubularSegments: 44, radialSegments: 10 },
-    );
-    upperHose.name = 'upper-hose';
-    setPartId(upperHose, 'coolant');
-    root.add(upperHose);
-    hotMeshes.push(upperHose);
-
-    /* ----------------------------- 下部ホース（ポンプへ） ----------------------------- */
-    const lowerHose = createTubeMesh(
-      [
-        [RAD.x, 0.82, RAD.z],
-        [0.8, 0.68, 0.9],
-        [0.3, 0.6, 0.76],
-        [-0.4, 0.56, 0.64],
-        [-1.0, 0.64, 0.58],
-        [-1.5, 0.74, 0.58],
-        [-1.78, 0.76, 0.55],
-        [PUMP.x, 0.72, PUMP.z + 0.02],
-      ],
-      0.075,
-      coldPipeMat,
-      { tubularSegments: 56, radialSegments: 10 },
-    );
-    lowerHose.name = 'lower-hose';
-    setPartId(lowerHose, 'coolant');
-    root.add(lowerHose);
-    coldMeshes.push(lowerHose);
-
-    /* ----------------------------- バイパス水路 ----------------------------- */
-    const bypass = createTubeMesh(
-      [
-        [THERMO.x, 2.08, 0.16],
-        [THERMO.x - 0.1, 1.88, 0.25],
-        [-0.45, 1.5, 0.34],
-        [-0.9, 1.14, 0.38],
-        [-1.4, 0.93, 0.42],
-        [-1.72, 0.84, 0.5],
-        [-1.84, 0.74, 0.53],
-      ],
-      0.06,
-      bypassMat,
-      { tubularSegments: 48, radialSegments: 8 },
-    );
-    bypass.name = 'bypass-hose';
-    setPartId(bypass, 'bypass');
-    root.add(bypass);
-    hotMeshes.push(bypass);
-
-    /* ----------------------------- ラジエータ ----------------------------- */
-    const radiator = new THREE.Group();
-    radiator.name = 'radiator';
-    radiator.add(createBoxMesh([1.2, 0.2, 0.22], mats.aluminum, { position: [RAD.x, 2.42, RAD.z] }));
-    radiator.add(createBoxMesh([1.2, 0.2, 0.22], mats.aluminum, { position: [RAD.x, 0.86, RAD.z] }));
-    for (let i = 0; i < 7; i++) {
-      const tube = createCylinderMesh(0.035, 0.035, 1.36, coldPipeMat, {
-        position: [0.57 + i * 0.16, 1.64, RAD.z],
-        radialSegments: 12,
+    /* -------------------- 流体メッシュの収集（材質ごとに色・不透明度を更新） -------------------- */
+    const meshesWithMaterial = (mat: THREE.Material): THREE.Mesh[] => {
+      const out: THREE.Mesh[] = [];
+      model.root.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (mesh.isMesh && mesh.material === mat) out.push(mesh);
       });
-      radiator.add(tube);
-      coldMeshes.push(tube);
-    }
-    for (let j = 0; j < 9; j++) {
-      radiator.add(
-        createBoxMesh([1.1, 0.02, 0.12], mats.steel, {
-          position: [RAD.x, 1.0 + j * 0.15, RAD.z - 0.01],
-        }),
-      );
-    }
-    radiator.add(createBoxMesh([0.05, 1.68, 0.2], mats.steelDark, { position: [0.47, 1.64, RAD.z] }));
-    radiator.add(createBoxMesh([0.05, 1.68, 0.2], mats.steelDark, { position: [1.63, 1.64, RAD.z] }));
-    setPartId(radiator, 'radiator');
-    root.add(radiator);
+      return out;
+    };
+    const jacketMeshes = meshesWithMaterial(jacketMat);
+    const hotMeshes = meshesWithMaterial(hotPipeMat);
+    const coldMeshes = meshesWithMaterial(coldPipeMat);
 
-    /* ----------------------------- 電動ファン ----------------------------- */
-    const fan = new THREE.Group();
-    fan.name = 'cooling-fan';
-    fan.add(createTorusMesh(0.46, 0.05, mats.plastic, { position: [FAN.x, FAN.y, FAN.z] }));
-    for (let i = 0; i < 4; i++) {
-      const strut = createBoxMesh([0.06, 0.44, 0.03], mats.steelDark, { position: [FAN.x, FAN.y, FAN.z] });
-      strut.geometry.translate(0, 0.22, 0);
-      strut.rotation.z = (i * Math.PI) / 2;
-      fan.add(strut);
-    }
-    fan.add(
-      createCylinderMesh(0.11, 0.11, 0.18, mats.steelDark, {
-        position: [FAN.x, FAN.y, FAN.z - 0.07],
-        rotation: [Math.PI / 2, 0, 0],
-        radialSegments: 18,
-      }),
-    );
-    const fanBlades = new THREE.Group();
-    fanBlades.name = 'fan-blades';
-    fanBlades.position.set(FAN.x, FAN.y, FAN.z + 0.02);
-    const fanBladeGeo = new THREE.BoxGeometry(0.13, 0.32, 0.024);
-    fanBladeGeo.translate(0, 0.25, 0);
-    for (let i = 0; i < 5; i++) {
-      const blade = new THREE.Mesh(fanBladeGeo, mats.aluminum);
-      blade.rotation.set(0.35, 0, (i * Math.PI * 2) / 5);
-      fanBlades.add(blade);
-    }
-    fan.add(fanBlades);
-    fan.add(
-      createCylinderMesh(0.07, 0.07, 0.09, mats.chrome, {
-        position: [FAN.x, FAN.y, FAN.z + 0.02],
-        rotation: [Math.PI / 2, 0, 0],
-        radialSegments: 14,
-      }),
-    );
-    // 故障表示リング（fanFail のときだけ表示）
-    setPartId(fan, 'cooling-fan');
-    root.add(fan);
-    // 故障表示リング（fanFail のときだけ表示。fan グループの外に置いて赤い発光を保つ）
-    const failRing = createTorusMesh(0.56, 0.03, createGlowMaterial(PALETTE.warning, 1.5), {
-      position: [FAN.x, FAN.y, FAN.z + 0.06],
-    });
-    failRing.name = 'fan-fail-ring';
+    /* ----------------------------- アニメーション対象ノード ----------------------------- */
+    const impeller = model.find('pump_impeller');
+    const pumpPulley = model.find('pump_pulley');
+    const crankPulley = model.find('crank_pulley');
+    const thermoValve = model.find('thermo_valve');
+    const wax = model.find('thermo_wax');
+    const reserveFluid = model.find('reserve_fluid');
+    const fanBlades = model.find('fan_blades');
+    const failRing = model.find('fan_fail_ring');
     failRing.visible = false;
-    root.add(failRing);
-
-    /* ----------------------------- ラジエータ・キャップ ----------------------------- */
-    const cap = new THREE.Group();
-    cap.name = 'radiator-cap';
-    // 閉じているときの外観
-    const capShell = new THREE.Group();
-    capShell.name = 'cap-shell';
-    capShell.add(
-      createCylinderMesh(0.15, 0.15, 0.14, mats.steelDark, {
-        position: [CAP.x, CAP.y + 0.07, CAP.z],
-        radialSegments: 22,
-      }),
-    );
-    capShell.add(createBoxMesh([0.32, 0.05, 0.12], mats.chrome, { position: [CAP.x, CAP.y + 0.16, CAP.z] }));
-    cap.add(capShell);
-    // 断面（キャップを開けると圧力弁が見える）
-    const capInner = new THREE.Group();
-    capInner.name = 'cap-inner';
-    capInner.add(
-      createCylinderMesh(0.13, 0.13, 0.2, mats.glass, {
-        position: [CAP.x, CAP.y + 0.06, CAP.z],
-        radialSegments: 20,
-      }),
-    );
-    capInner.add(
-      createCylinderMesh(0.13, 0.13, 0.04, mats.chrome, { position: [CAP.x, CAP.y + 0.17, CAP.z], radialSegments: 20 }),
-    );
-    capInner.add(createBoxMesh([0.3, 0.05, 0.11], mats.chrome, { position: [CAP.x, CAP.y + 0.21, CAP.z] }));
-    capInner.add(
-      createSpringMesh(0.085, 0.14, 4, 0.012, mats.chrome, { position: [CAP.x, CAP.y + 0.09, CAP.z] }),
-    );
-    capInner.add(
-      createCylinderMesh(0.105, 0.105, 0.025, mats.chrome, { position: [CAP.x, CAP.y - 0.01, CAP.z], radialSegments: 20 }),
-    );
-    capInner.add(
-      createTorusMesh(0.1, 0.016, mats.rubber, { position: [CAP.x, CAP.y - 0.03, CAP.z], rotation: [Math.PI / 2, 0, 0] }),
-    );
+    const capShell = model.find('cap_shell');
+    const capInner = model.find('cap_inner');
     capInner.visible = false;
-    cap.add(capInner);
-    setPartId(cap, 'radiator-cap');
-    root.add(cap);
 
-    // キャップ説明板（キャップ断面のときだけ表示）
+    /* ----------------------------- キャップ説明板（CanvasTexture） ----------------------------- */
     const capPlate = createCapPlate(mats, 1.12, 0.56);
     capPlate.group.position.set(1.62, 2.98, 0.84);
     capPlate.group.rotation.y = -0.28;
@@ -698,36 +380,11 @@ export const coolingScene: SceneDefinition = {
     root.add(capPlate.group);
     textures.push(...capPlate.textures);
 
-    /* ----------------------------- リザーブ・タンク（冷却水量） ----------------------------- */
-    const reserve = new THREE.Group();
-    reserve.name = 'reserve-tank';
-    reserve.add(
-      createCylinderMesh(0.13, 0.13, 0.44, mats.glass, {
-        position: [1.86, 1.1, 0.9],
-        radialSegments: 20,
-      }),
-    );
-    const reserveGeo = new THREE.CylinderGeometry(0.1, 0.1, 1, 16);
-    reserveGeo.translate(0, 0.5, 0);
-    const reserveFluid = new THREE.Mesh(reserveGeo, coldPipeMat);
-    reserveFluid.name = 'reserve-fluid';
-    reserveFluid.position.set(1.86, 0.89, 0.9);
-    reserveFluid.scale.y = 0.34;
-    reserve.add(reserveFluid);
-    coldMeshes.push(reserveFluid);
-    reserve.add(
-      createCylinderMesh(0.11, 0.11, 0.06, mats.plastic, { position: [1.86, 1.35, 0.9], radialSegments: 16 }),
-    );
-    reserve.add(createBoxMesh([0.22, 0.04, 0.08], mats.steelDark, { position: [1.72, 1.12, 0.94] }));
-    setPartId(reserve, 'coolant');
-    root.add(reserve);
-
     /* ----------------------------- 計器パネル（水温計 + 過熱警告灯） ----------------------------- */
     const gaugePanel = new THREE.Group();
     gaugePanel.name = 'coolant-gauge-panel';
     gaugePanel.position.set(-2.55, 1.92, 0.62);
     gaugePanel.rotation.y = 0.35;
-    gaugePanel.add(createBoxMesh([1.06, 0.68, 0.06], mats.plastic, { position: [0, 0, -0.055] }));
     const tempGauge = createTempGauge(mats, 0.28);
     tempGauge.group.position.set(-0.21, 0.0, 0.0);
     gaugePanel.add(tempGauge.group);
@@ -737,9 +394,6 @@ export const coolingScene: SceneDefinition = {
     gaugePanel.add(overheatLamp.group);
     textures.push(...overheatLamp.textures);
     root.add(gaugePanel);
-    root.add(
-      createBoxMesh([0.72, 0.05, 0.05], mats.steelDark, { position: [-2.22, 1.64, 0.45], rotation: [0, 0.35, 0] }),
-    );
 
     /* ----------------------------- 水流 / 空気流パーティクル ----------------------------- */
     const flows: Flow[] = [];
@@ -754,7 +408,6 @@ export const coolingScene: SceneDefinition = {
       closed: boolean,
       color: number,
     ): Flow => {
-      // createCurve 互換のテンションは createTubeMesh ではなくここで直接作る
       const curve = new THREE.CatmullRomCurve3(
         pts.map((p) => new THREE.Vector3(p[0], p[1], p[2])),
         closed,
@@ -920,7 +573,8 @@ export const coolingScene: SceneDefinition = {
 
         /* ---- サーモスタット弁の開度 ---- */
         thermoValve.position.x = THERMO.x - 0.13 + opening * 0.13;
-        wax.scale.y = 1 + 0.3 * opening;
+        // ワックス・カプセルは three X 軸（カプセルの軸方向）に伸びる
+        wax.scale.x = 1 + 0.3 * opening;
 
         /* ---- 冷却水量（リザーブ・タンクの液面） ---- */
         reserveFluid.scale.y = lowCoolant ? 0.07 : 0.34;
@@ -994,6 +648,7 @@ export const coolingScene: SceneDefinition = {
         for (const tex of textures) tex.dispose();
         disposeObject(root);
         disposeMaterials(mats);
+        disposeMaterials(extraMaterials);
       },
     };
   },

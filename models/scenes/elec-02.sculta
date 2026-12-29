@@ -1,0 +1,187 @@
+# elec-02 充電装置（オルタネータ）— 发动机・皮带・交流发电机剖面・整流器・バッテリ（Sculta-Pipe）
+# 坐标约定：sculta (x, y, z) = (three.x, -three.z, three.y)，单位：米
+# 动态件（保留在 three.js）：二极管 LED / レギュレータ LED / 充電警告灯（动态发光）、
+#   電圧計・電流計・説明板（CanvasTexture）、皮带 / 三相 / 直流 の流れ（Points 粒子）。
+# GLB 节点：engine / engine_pulley / alternator / rotor / stator / rectifier / regulator /
+#           pulley / belt / battery / warning_lamp
+
+# ---------------- 工位 ----------------
+platform = box(5.6, 3.2, 0.12, at=(0, 0, -0.06))
+  | mat("floor", color=(0.078, 0.102, 0.133), metallic=0.25, roughness=0.85)
+back_wall = box(5.2, 0.08, 2.2, at=(0, 1.35, 1.1))
+  | mat("bench", color=(0.122, 0.153, 0.204), metallic=0.4, roughness=0.6)
+
+# ---------------- エンジン（左） ----------------
+engine_block = box(0.8, 0.62, 0.85, at=(-1.6, -0.3, 0.45))
+  | mat("castIron", color=(0.29, 0.318, 0.357), metallic=0.5, roughness=0.75)
+engine_head = box(0.7, 0.56, 0.18, at=(-1.6, -0.3, 0.96))
+  | mat("aluminum", color=(0.761, 0.792, 0.827), metallic=0.9, roughness=0.28)
+oil_pan = box(0.72, 0.54, 0.14, at=(-1.6, -0.3, 0.07))
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+engine_shaft = cyl(0.06, 0.14, segs=10, axis=y, at=(-1.6, -0.64, 0.98))
+  | mat("chrome", color=(0.875, 0.902, 0.933), metallic=0.95, roughness=0.15)
+group("engine", ["engine_block", "engine_head", "oil_pan", "engine_shaft"])
+
+# エンジン・プーリ（半径 0.27 / 厚 0.09 / スポーク 5）：three.js で rotation.z 駆動
+epulley_rim = torus(0.2322, 0.0405, segs=22) | rot(90, 0, 0) | move(-1.6, -0.68, 0.98)
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+epulley_hub = cyl(0.0648, 0.09, segs=12, axis=y, at=(-1.6, -0.68, 0.98))
+  | mat("chrome", color=(0.875, 0.902, 0.933), metallic=0.95, roughness=0.15)
+epulley_spoke_0 = box(0.1782, 0.0405, 0.027) | rot(0, 0, 0) | move(-1.4704, -0.68, 0.98)
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+epulley_spoke_1 = box(0.1782, 0.0405, 0.027) | rot(0, -72, 0) | move(-1.56, -0.68, 1.1033)
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+epulley_spoke_2 = box(0.1782, 0.0405, 0.027) | rot(0, -144, 0) | move(-1.7049, -0.68, 1.0562)
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+epulley_spoke_3 = box(0.1782, 0.0405, 0.027) | rot(0, -216, 0) | move(-1.7049, -0.68, 0.9038)
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+epulley_spoke_4 = box(0.1782, 0.0405, 0.027) | rot(0, -288, 0) | move(-1.56, -0.68, 0.8567)
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+group("engine_pulley", ["epulley_rim", "epulley_hub", "epulley_spoke_0", "epulley_spoke_1", "epulley_spoke_4", "epulley_spoke_2", "epulley_spoke_3"])
+
+# ---------------- 交流発電機の外壳 ----------------
+alt_shell = pipe(0.46, 0.44, 0.52, segs=32) | rot(90, 0, 0) | move(0, -0.26, 0.98)
+  | mat("cutaway", color=(0.624, 0.706, 0.784), metallic=0.2, roughness=0.4, alpha=0.14)
+alt_ring_a = torus(0.44, 0.035, segs=24) | rot(90, 0, 0) | move(0, 0, 0.98)
+  | mat("aluminum", color=(0.761, 0.792, 0.827), metallic=0.9, roughness=0.28)
+alt_ring_b = torus(0.44, 0.035, segs=24) | rot(90, 0, 0) | move(0, -0.52, 0.98)
+  | mat("aluminum", color=(0.761, 0.792, 0.827), metallic=0.9, roughness=0.28)
+group("alternator", ["alt_shell", "alt_ring_a", "alt_ring_b"])
+
+# ---------------- ロータ（three.js で rotation.z 駆動） ----------------
+rotor_shaft = cyl(0.035, 1.0, segs=10, axis=y, at=(0, -0.28, 0.98))
+  | mat("chrome", color=(0.875, 0.902, 0.933), metallic=0.95, roughness=0.15)
+rotor_core = cyl(0.19, 0.34, segs=20, axis=y, at=(0, -0.28, 0.98))
+  | mat("castIron", color=(0.29, 0.318, 0.357), metallic=0.5, roughness=0.75)
+rotor_coil_a = torus(0.1881, 0.045, segs=22) | rot(90, 0, 0) | move(0, -0.382, 0.98)
+  | mat("copper", color=(0.753, 0.478, 0.227), metallic=0.9, roughness=0.35)
+rotor_coil_b = torus(0.1881, 0.045, segs=22) | rot(90, 0, 0) | move(0, -0.178, 0.98)
+  | mat("copper", color=(0.753, 0.478, 0.227), metallic=0.9, roughness=0.35)
+rotor_pole_0 = box(0.075, 0.2448, 0.05) | rot(0, 0, 0) | move(0.19, -0.28, 0.98)
+  | mat("copper", color=(0.753, 0.478, 0.227), metallic=0.9, roughness=0.35)
+rotor_pole_1 = box(0.075, 0.2448, 0.05) | rot(0, -60, 0) | move(0.095, -0.28, 1.1445)
+  | mat("copper", color=(0.753, 0.478, 0.227), metallic=0.9, roughness=0.35)
+rotor_pole_2 = box(0.075, 0.2448, 0.05) | rot(0, -120, 0) | move(-0.095, -0.28, 1.1445)
+  | mat("copper", color=(0.753, 0.478, 0.227), metallic=0.9, roughness=0.35)
+rotor_pole_3 = box(0.075, 0.2448, 0.05) | rot(0, -180, 0) | move(-0.19, -0.28, 0.98)
+  | mat("copper", color=(0.753, 0.478, 0.227), metallic=0.9, roughness=0.35)
+rotor_pole_4 = box(0.075, 0.2448, 0.05) | rot(0, -240, 0) | move(-0.095, -0.28, 0.8155)
+  | mat("copper", color=(0.753, 0.478, 0.227), metallic=0.9, roughness=0.35)
+rotor_pole_5 = box(0.075, 0.2448, 0.05) | rot(0, -300, 0) | move(0.095, -0.28, 0.8155)
+  | mat("copper", color=(0.753, 0.478, 0.227), metallic=0.9, roughness=0.35)
+group("rotor", [
+  "rotor_shaft", "rotor_core", "rotor_coil_a", "rotor_coil_b",
+  "rotor_pole_0", "rotor_pole_1", "rotor_pole_2", "rotor_pole_3", "rotor_pole_4", "rotor_pole_5"
+])
+
+# ---------------- ステータ（三相コイル 6 個、静止） ----------------
+stator_coil_0 = box(0.17, 0.26, 0.12) | rot(0, -90, 0) | move(0.32, -0.28, 0.98)
+  | mat("copper", color=(0.753, 0.478, 0.227), metallic=0.9, roughness=0.35)
+stator_core_0 = box(0.085, 0.221, 0.066) | rot(0, -90, 0) | move(0.32, -0.28, 0.98)
+  | mat("castIron", color=(0.29, 0.318, 0.357), metallic=0.5, roughness=0.75)
+stator_coil_1 = box(0.17, 0.26, 0.12) | rot(0, -150, 0) | move(0.16, -0.28, 1.2571)
+  | mat("copper", color=(0.753, 0.478, 0.227), metallic=0.9, roughness=0.35)
+stator_core_1 = box(0.085, 0.221, 0.066) | rot(0, -150, 0) | move(0.16, -0.28, 1.2571)
+  | mat("castIron", color=(0.29, 0.318, 0.357), metallic=0.5, roughness=0.75)
+stator_coil_2 = box(0.17, 0.26, 0.12) | rot(0, -210, 0) | move(-0.16, -0.28, 1.2571)
+  | mat("copper", color=(0.753, 0.478, 0.227), metallic=0.9, roughness=0.35)
+stator_core_2 = box(0.085, 0.221, 0.066) | rot(0, -210, 0) | move(-0.16, -0.28, 1.2571)
+  | mat("castIron", color=(0.29, 0.318, 0.357), metallic=0.5, roughness=0.75)
+stator_coil_3 = box(0.17, 0.26, 0.12) | rot(0, -270, 0) | move(-0.32, -0.28, 0.98)
+  | mat("copper", color=(0.753, 0.478, 0.227), metallic=0.9, roughness=0.35)
+stator_core_3 = box(0.085, 0.221, 0.066) | rot(0, -270, 0) | move(-0.32, -0.28, 0.98)
+  | mat("castIron", color=(0.29, 0.318, 0.357), metallic=0.5, roughness=0.75)
+stator_coil_4 = box(0.17, 0.26, 0.12) | rot(0, -330, 0) | move(-0.16, -0.28, 0.7029)
+  | mat("copper", color=(0.753, 0.478, 0.227), metallic=0.9, roughness=0.35)
+stator_core_4 = box(0.085, 0.221, 0.066) | rot(0, -330, 0) | move(-0.16, -0.28, 0.7029)
+  | mat("castIron", color=(0.29, 0.318, 0.357), metallic=0.5, roughness=0.75)
+stator_coil_5 = box(0.17, 0.26, 0.12) | rot(0, -390, 0) | move(0.16, -0.28, 0.7029)
+  | mat("copper", color=(0.753, 0.478, 0.227), metallic=0.9, roughness=0.35)
+stator_core_5 = box(0.085, 0.221, 0.066) | rot(0, -390, 0) | move(0.16, -0.28, 0.7029)
+  | mat("castIron", color=(0.29, 0.318, 0.357), metallic=0.5, roughness=0.75)
+group("stator", [
+  "stator_coil_0", "stator_core_0", "stator_coil_1", "stator_core_1", "stator_coil_2", "stator_core_2",
+  "stator_coil_3", "stator_core_3", "stator_coil_4", "stator_core_4", "stator_coil_5", "stator_core_5"
+])
+
+# ---------------- 整流器（二极管盘，LED 由 three.js 侧驱动） ----------------
+rect_plate = cyl(0.29, 0.045, segs=20, axis=y, at=(0, 0.05, 0.98))
+  | mat("bench", color=(0.122, 0.153, 0.204), metallic=0.4, roughness=0.6)
+_diode = box(0.075, 0.055, 0.045)
+  | mat("plastic", color=(0.165, 0.188, 0.22), metallic=0.15, roughness=0.7)
+diode_0 = box(0.075, 0.055, 0.045) | rot(0, 0, 0) | move(0.21, 0.005, 0.98)
+  | mat("plastic", color=(0.165, 0.188, 0.22), metallic=0.15, roughness=0.7)
+diode_1 = box(0.075, 0.055, 0.045) | rot(0, -60, 0) | move(0.105, 0.005, 1.1619)
+  | mat("plastic", color=(0.165, 0.188, 0.22), metallic=0.15, roughness=0.7)
+diode_2 = box(0.075, 0.055, 0.045) | rot(0, -120, 0) | move(-0.105, 0.005, 1.1619)
+  | mat("plastic", color=(0.165, 0.188, 0.22), metallic=0.15, roughness=0.7)
+diode_3 = box(0.075, 0.055, 0.045) | rot(0, -180, 0) | move(-0.21, 0.005, 0.98)
+  | mat("plastic", color=(0.165, 0.188, 0.22), metallic=0.15, roughness=0.7)
+diode_4 = box(0.075, 0.055, 0.045) | rot(0, -240, 0) | move(-0.105, 0.005, 0.7981)
+  | mat("plastic", color=(0.165, 0.188, 0.22), metallic=0.15, roughness=0.7)
+diode_5 = box(0.075, 0.055, 0.045) | rot(0, -300, 0) | move(0.105, 0.005, 0.7981)
+  | mat("plastic", color=(0.165, 0.188, 0.22), metallic=0.15, roughness=0.7)
+group("rectifier", ["rect_plate", "diode_0", "diode_1", "diode_2", "diode_3", "diode_4", "diode_5"])
+
+# ---------------- レギュレータ ----------------
+regulator_box = box(0.34, 0.22, 0.15, at=(0.28, 0.02, 1.4))
+  | mat("aluminum", color=(0.761, 0.792, 0.827), metallic=0.9, roughness=0.28)
+regulator_fin_0 = box(0.28, 0.03, 0.035, at=(0.28, 0.095, 1.49))
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+regulator_fin_1 = box(0.28, 0.03, 0.035, at=(0.28, 0.045, 1.49))
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+regulator_fin_2 = box(0.28, 0.03, 0.035, at=(0.28, -0.005, 1.49))
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+regulator_fin_3 = box(0.28, 0.03, 0.035, at=(0.28, -0.055, 1.49))
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+group("regulator", ["regulator_box", "regulator_fin_0", "regulator_fin_1", "regulator_fin_2", "regulator_fin_3"])
+
+# ---------------- オルタネータ・プーリ（半径 0.17 / スポーク 4） ----------------
+apulley_rim = torus(0.1462, 0.0405, segs=22) | rot(90, 0, 0) | move(0, -0.68, 0.98)
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+apulley_hub = cyl(0.0408, 0.09, segs=12, axis=y, at=(0, -0.68, 0.98))
+  | mat("chrome", color=(0.875, 0.902, 0.933), metallic=0.95, roughness=0.15)
+apulley_spoke_0 = box(0.1122, 0.0405, 0.017) | rot(0, 0, 0) | move(0.0816, -0.68, 0.98)
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+apulley_spoke_1 = box(0.1122, 0.0405, 0.017) | rot(0, -90, 0) | move(0, -0.68, 1.0616)
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+apulley_spoke_2 = box(0.1122, 0.0405, 0.017) | rot(0, -180, 0) | move(-0.0816, -0.68, 0.98)
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+apulley_spoke_3 = box(0.1122, 0.0405, 0.017) | rot(0, -270, 0) | move(0, -0.68, 0.8984)
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+group("pulley", ["apulley_rim", "apulley_hub", "apulley_spoke_0", "apulley_spoke_1", "apulley_spoke_2", "apulley_spoke_3"])
+
+# ---------------- ベルト（二 pulley の外接ループ：直線 2 + 円弧 2） ----------------
+th = asin((0.27 - 0.17) / 1.6)
+ha = 90 - th * 180 / pi
+st = sin(th)
+ct = cos(th)
+belt_top = tube([(-1.6 + 0.27 * st, -0.68, 0.98 + 0.27 * ct), (0.17 * st, -0.68, 0.98 + 0.17 * ct)], r=0.032)
+  | mat("rubber", color=(0.106, 0.122, 0.149), metallic=0.0, roughness=0.95)
+belt_arc_r = arc_tube(center=(0, -0.68, 0.98), rx=0.17, rz=0.17, start=-ha, end=ha, r=0.032)
+  | mat("rubber", color=(0.106, 0.122, 0.149), metallic=0.0, roughness=0.95)
+belt_bottom = tube([(0.17 * st, -0.68, 0.98 - 0.17 * ct), (-1.6 + 0.27 * st, -0.68, 0.98 - 0.27 * ct)], r=0.032)
+  | mat("rubber", color=(0.106, 0.122, 0.149), metallic=0.0, roughness=0.95)
+belt_arc_l = arc_tube(center=(-1.6, -0.68, 0.98), rx=0.27, rz=0.27, start=ha, end=360 - ha, r=0.032)
+  | mat("rubber", color=(0.106, 0.122, 0.149), metallic=0.0, roughness=0.95)
+group("belt", ["belt_top", "belt_arc_r", "belt_bottom", "belt_arc_l"])
+
+# ---------------- バッテリ + 直流ケーブル ----------------
+battery_body = box(0.58, 0.38, 0.44, at=(1.7, -0.55, 0.22))
+  | mat("plastic", color=(0.165, 0.188, 0.22), metallic=0.15, roughness=0.7)
+battery_cap = box(0.5568, 0.3648, 0.0528, at=(1.7, -0.55, 0.4312))
+  | mat("plastic", color=(0.165, 0.188, 0.22), metallic=0.15, roughness=0.7)
+battery_term_neg = cyl(0.035, 0.08, segs=12, at=(1.526, -0.55, 0.48))
+  | mat("copper", color=(0.753, 0.478, 0.227), metallic=0.9, roughness=0.35)
+battery_term_pos = cyl(0.035, 0.08, segs=12, at=(1.874, -0.55, 0.48))
+  | mat("copper", color=(0.753, 0.478, 0.227), metallic=0.9, roughness=0.35)
+group("battery", ["battery_body", "battery_cap", "battery_term_neg", "battery_term_pos"])
+
+dc_cable = tube([
+  (0.18, 0.05, 0.78), (0.72, -0.1, 0.38), (1.36, -0.38, 0.2), (1.874, -0.55, 0.5)
+], r=0.03) | mat("copper", color=(0.753, 0.478, 0.227), metallic=0.9, roughness=0.35)
+
+# ---------------- 充電警告灯（ベゼル；バルブは three.js 側） ----------------
+lamp_bezel = torus(0.1, 0.018, segs=18) | rot(90, 0, 0) | move(0.55, 1.24, 1.9)
+  | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+group("warning_lamp", ["lamp_bezel"])

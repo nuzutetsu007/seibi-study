@@ -1,0 +1,237 @@
+# brake-04 ABS・駐車ブレーキ・制動補助装置
+# 座標約束：sculta x = three.x, sculta y = -three.z, sculta z = three.y（単位：メートル）
+# 3 つのサブシステムをスロット（abs_slot / parking_slot / booster_slot）に分けて収録し、
+# three.js 側で表示切替（setSlot）する。動的件：車輪の回転、パッド押し出し、レバー回転、
+# ダイヤフラム・ピストン・液柱の移動。流れ粒子・ランプ・ゲージ・説明板は three.js。
+
+def mfloor(p) = p | mat("floor", color=(0.078, 0.102, 0.133), metallic=0.25, roughness=0.85)
+def msteel(p) = p | mat("steel", color=(0.604, 0.651, 0.698), metallic=0.85, roughness=0.35)
+def msteelDark(p) = p | mat("steelDark", color=(0.361, 0.4, 0.447), metallic=0.8, roughness=0.45)
+def mdarkMetal(p) = p | mat("darkMetal", color=(0.169, 0.204, 0.251), metallic=0.6, roughness=0.55)
+def mcastIron(p) = p | mat("castIron", color=(0.290, 0.318, 0.357), metallic=0.5, roughness=0.75)
+def maluminum(p) = p | mat("aluminum", color=(0.761, 0.792, 0.827), metallic=0.9, roughness=0.28)
+def mchrome(p) = p | mat("chrome", color=(0.875, 0.902, 0.933), metallic=0.95, roughness=0.15)
+def mcopper(p) = p | mat("copper", color=(0.753, 0.478, 0.227), metallic=0.9, roughness=0.35)
+def mrubber(p) = p | mat("rubber", color=(0.106, 0.122, 0.149), metallic=0.0, roughness=0.95)
+def mplastic(p) = p | mat("plastic", color=(0.165, 0.188, 0.22), metallic=0.15, roughness=0.7)
+def mcoolant(p) = p | mat("coolant", color=(0.310, 0.702, 0.910), metallic=0.1, roughness=0.25, emissive=(0.310, 0.702, 0.910), emissive_strength=0.4)
+def mglass(p) = p | mat("glass", color=(0.561, 0.831, 0.910), metallic=0.1, roughness=0.08, alpha=0.18)
+def mcutaway(p) = p | mat("cutaway", color=(0.623, 0.706, 0.784), metallic=0.2, roughness=0.4, alpha=0.14)
+def mfluid(p) = p | mat("brakeFluid", color=(0.961, 0.647, 0.141), metallic=0.1, roughness=0.25, alpha=0.85, emissive=(0.961, 0.647, 0.141), emissive_strength=0.5)
+def mheat(p) = p | mat("heatGlow", color=(1.0, 0.42, 0.24), metallic=0.1, roughness=0.3, alpha=0.4, emissive=(1.0, 0.42, 0.24), emissive_strength=0.05)
+
+platform = mfloor(box(6, 3.4, 0.12, at=(0, 0, -0.06)))
+
+# ################################################################
+# 1) ABS
+# ################################################################
+abs_chassis = mdarkMetal(box(2.3, 1.1, 0.08, at=(0, 0, 0.5)))
+
+# --- 車輪 4 個（回転） ---
+wa_tire = mrubber(cyl(0.26, 0.16, segs=24, axis=y, at=(0.95, -0.68, 0.26)))
+wa_rim = maluminum(cyl(0.1612, 0.1344, segs=20, axis=y, at=(0.95, -0.68, 0.26)))
+wa_lip = msteelDark(pipe(0.1644, 0.155, 0.144, segs=18, axis=y, at=(0.95, -0.68, 0.26)))
+wa_hub = msteelDark(cyl(0.052, 0.1632, segs=14, axis=y, at=(0.95, -0.68, 0.26)))
+wa_lug_a = msteelDark(sphere(0.0091, segs=4) | pattern_radial(5, r=0.0677, axis=y) | move(0.95, -0.7472, 0.26))
+wa_lug_b = msteelDark(sphere(0.0091, segs=4) | pattern_radial(5, r=0.0677, axis=y) | move(0.95, -0.6128, 0.26))
+group("abs_slot/wa", ["wa_tire", "wa_rim", "wa_lip", "wa_hub", "wa_lug_a", "wa_lug_b"])
+
+wb_tire = mrubber(cyl(0.26, 0.16, segs=24, axis=y, at=(0.95, 0.68, 0.26)))
+wb_rim = maluminum(cyl(0.1612, 0.1344, segs=20, axis=y, at=(0.95, 0.68, 0.26)))
+wb_lip = msteelDark(pipe(0.1644, 0.155, 0.144, segs=18, axis=y, at=(0.95, 0.68, 0.26)))
+wb_hub = msteelDark(cyl(0.052, 0.1632, segs=14, axis=y, at=(0.95, 0.68, 0.26)))
+wb_lug_a = msteelDark(sphere(0.0091, segs=4) | pattern_radial(5, r=0.0677, axis=y) | move(0.95, 0.6128, 0.26))
+wb_lug_b = msteelDark(sphere(0.0091, segs=4) | pattern_radial(5, r=0.0677, axis=y) | move(0.95, 0.7472, 0.26))
+group("abs_slot/wb", ["wb_tire", "wb_rim", "wb_lip", "wb_hub", "wb_lug_a", "wb_lug_b"])
+
+wc_tire = mrubber(cyl(0.26, 0.16, segs=24, axis=y, at=(-0.95, -0.68, 0.26)))
+wc_rim = maluminum(cyl(0.1612, 0.1344, segs=20, axis=y, at=(-0.95, -0.68, 0.26)))
+wc_lip = msteelDark(pipe(0.1644, 0.155, 0.144, segs=18, axis=y, at=(-0.95, -0.68, 0.26)))
+wc_hub = msteelDark(cyl(0.052, 0.1632, segs=14, axis=y, at=(-0.95, -0.68, 0.26)))
+wc_lug_a = msteelDark(sphere(0.0091, segs=4) | pattern_radial(5, r=0.0677, axis=y) | move(-0.95, -0.7472, 0.26))
+wc_lug_b = msteelDark(sphere(0.0091, segs=4) | pattern_radial(5, r=0.0677, axis=y) | move(-0.95, -0.6128, 0.26))
+group("abs_slot/wc", ["wc_tire", "wc_rim", "wc_lip", "wc_hub", "wc_lug_a", "wc_lug_b"])
+
+wd_tire = mrubber(cyl(0.26, 0.16, segs=24, axis=y, at=(-0.95, 0.68, 0.26)))
+wd_rim = maluminum(cyl(0.1612, 0.1344, segs=20, axis=y, at=(-0.95, 0.68, 0.26)))
+wd_lip = msteelDark(pipe(0.1644, 0.155, 0.144, segs=18, axis=y, at=(-0.95, 0.68, 0.26)))
+wd_hub = msteelDark(cyl(0.052, 0.1632, segs=14, axis=y, at=(-0.95, 0.68, 0.26)))
+wd_lug_a = msteelDark(sphere(0.0091, segs=4) | pattern_radial(5, r=0.0677, axis=y) | move(-0.95, 0.6128, 0.26))
+wd_lug_b = msteelDark(sphere(0.0091, segs=4) | pattern_radial(5, r=0.0677, axis=y) | move(-0.95, 0.7472, 0.26))
+group("abs_slot/wd", ["wd_tire", "wd_rim", "wd_lip", "wd_hub", "wd_lug_a", "wd_lug_b"])
+
+# --- 車輪速センサ 4 個 ---
+abs_sensor_a = msteel(cyl(0.032, 0.1, segs=10, axis=z, at=(0.95, -0.68, 0.54)))
+abs_sensor_b = msteel(cyl(0.032, 0.1, segs=10, axis=z, at=(0.95, 0.68, 0.54)))
+abs_sensor_c = msteel(cyl(0.032, 0.1, segs=10, axis=z, at=(-0.95, -0.68, 0.54)))
+abs_sensor_d = msteel(cyl(0.032, 0.1, segs=10, axis=z, at=(-0.95, 0.68, 0.54)))
+
+# --- 油圧ユニット・制御装置（ECU） ---
+abs_unit_body = maluminum(box(0.42, 0.32, 0.26, at=(0.38, 0, 0.66)))
+abs_unit_valve_a = msteelDark(cyl(0.05, 0.16, segs=12, axis=z, at=(0.26, -0.06, 0.86)))
+abs_unit_valve_b = msteelDark(cyl(0.05, 0.16, segs=12, axis=z, at=(0.5, -0.06, 0.86)))
+group("abs_slot/abs_unit", ["abs_unit_body", "abs_unit_valve_a", "abs_unit_valve_b"])
+
+abs_ecu_body = mplastic(box(0.34, 0.26, 0.16, at=(-0.42, 0, 0.68)))
+abs_ecu_connector = mcoolant(box(0.16, 0.1, 0.02, at=(-0.42, 0, 0.77)))
+group("abs_slot/abs_ecu", ["abs_ecu_body", "abs_ecu_connector"])
+
+# --- 信号ハーネス + 4 本のブレーキ配管 ---
+ecu_harness = mcoolant(tube([
+  (-0.24, -0.12, 0.7), (-0.06, -0.18, 0.78), (0.18, -0.16, 0.78), (0.3, -0.1, 0.72)
+], r=0.014))
+abs_line_1 = msteelDark(tube([(0.55, -0.12, 0.6), (0.8, -0.4, 0.5), (0.95, -0.58, 0.42)], r=0.014))
+abs_line_2 = msteelDark(tube([(0.55, 0.12, 0.6), (0.8, 0.4, 0.5), (0.95, 0.58, 0.42)], r=0.014))
+abs_line_3 = msteelDark(tube([
+  (0.18, -0.12, 0.6), (-0.25, -0.45, 0.52), (-0.72, -0.6, 0.44), (-0.95, -0.66, 0.42)
+], r=0.014))
+abs_line_4 = msteelDark(tube([
+  (0.18, 0.12, 0.6), (-0.25, 0.45, 0.52), (-0.72, 0.6, 0.44), (-0.95, 0.66, 0.42)
+], r=0.014))
+group("abs_slot", [
+  "abs_chassis", "abs_sensor_a", "abs_sensor_b", "abs_sensor_c", "abs_sensor_d",
+  "ecu_harness", "abs_line_1", "abs_line_2", "abs_line_3", "abs_line_4"
+])
+
+# ################################################################
+# 2) 駐車ブレーキ
+# ################################################################
+parking_chassis = mdarkMetal(box(2.3, 1.0, 0.08, at=(0, 0, 0.44)))
+
+# --- 前輪（通常の車輪、静止） ---
+wf1_tire = mrubber(cyl(0.26, 0.16, segs=24, axis=y, at=(0.95, -0.68, 0.26)))
+wf1_rim = maluminum(cyl(0.1612, 0.1344, segs=20, axis=y, at=(0.95, -0.68, 0.26)))
+wf1_lip = msteelDark(pipe(0.1644, 0.155, 0.144, segs=18, axis=y, at=(0.95, -0.68, 0.26)))
+wf1_hub = msteelDark(cyl(0.052, 0.1632, segs=14, axis=y, at=(0.95, -0.68, 0.26)))
+wf1_lug_a = msteelDark(sphere(0.0091, segs=4) | pattern_radial(5, r=0.0677, axis=y) | move(0.95, -0.7472, 0.26))
+wf1_lug_b = msteelDark(sphere(0.0091, segs=4) | pattern_radial(5, r=0.0677, axis=y) | move(0.95, -0.6128, 0.26))
+group("parking_slot/wf1", ["wf1_tire", "wf1_rim", "wf1_lip", "wf1_hub", "wf1_lug_a", "wf1_lug_b"])
+
+wf2_tire = mrubber(cyl(0.26, 0.16, segs=24, axis=y, at=(0.95, 0.68, 0.26)))
+wf2_rim = maluminum(cyl(0.1612, 0.1344, segs=20, axis=y, at=(0.95, 0.68, 0.26)))
+wf2_lip = msteelDark(pipe(0.1644, 0.155, 0.144, segs=18, axis=y, at=(0.95, 0.68, 0.26)))
+wf2_hub = msteelDark(cyl(0.052, 0.1632, segs=14, axis=y, at=(0.95, 0.68, 0.26)))
+wf2_lug_a = msteelDark(sphere(0.0091, segs=4) | pattern_radial(5, r=0.0677, axis=y) | move(0.95, 0.6128, 0.26))
+wf2_lug_b = msteelDark(sphere(0.0091, segs=4) | pattern_radial(5, r=0.0677, axis=y) | move(0.95, 0.7472, 0.26))
+group("parking_slot/wf2", ["wf2_tire", "wf2_rim", "wf2_lip", "wf2_hub", "wf2_lug_a", "wf2_lug_b"])
+
+# --- 後輪（静止） ---
+wr1_tire = mrubber(cyl(0.26, 0.16, segs=24, axis=y, at=(-0.95, -0.68, 0.26)))
+wr1_rim = maluminum(cyl(0.1612, 0.1344, segs=20, axis=y, at=(-0.95, -0.68, 0.26)))
+wr1_lip = msteelDark(pipe(0.1644, 0.155, 0.144, segs=18, axis=y, at=(-0.95, -0.68, 0.26)))
+wr1_hub = msteelDark(cyl(0.052, 0.1632, segs=14, axis=y, at=(-0.95, -0.68, 0.26)))
+wr1_lug_a = msteelDark(sphere(0.0091, segs=4) | pattern_radial(5, r=0.0677, axis=y) | move(-0.95, -0.7472, 0.26))
+wr1_lug_b = msteelDark(sphere(0.0091, segs=4) | pattern_radial(5, r=0.0677, axis=y) | move(-0.95, -0.6128, 0.26))
+group("parking_slot/wr1", ["wr1_tire", "wr1_rim", "wr1_lip", "wr1_hub", "wr1_lug_a", "wr1_lug_b"])
+
+wr2_tire = mrubber(cyl(0.26, 0.16, segs=24, axis=y, at=(-0.95, 0.68, 0.26)))
+wr2_rim = maluminum(cyl(0.1612, 0.1344, segs=20, axis=y, at=(-0.95, 0.68, 0.26)))
+wr2_lip = msteelDark(pipe(0.1644, 0.155, 0.144, segs=18, axis=y, at=(-0.95, 0.68, 0.26)))
+wr2_hub = msteelDark(cyl(0.052, 0.1632, segs=14, axis=y, at=(-0.95, 0.68, 0.26)))
+wr2_lug_a = msteelDark(sphere(0.0091, segs=4) | pattern_radial(5, r=0.0677, axis=y) | move(-0.95, 0.6128, 0.26))
+wr2_lug_b = msteelDark(sphere(0.0091, segs=4) | pattern_radial(5, r=0.0677, axis=y) | move(-0.95, 0.7472, 0.26))
+group("parking_slot/wr2", ["wr2_tire", "wr2_rim", "wr2_lip", "wr2_hub", "wr2_lug_a", "wr2_lug_b"])
+
+# --- 後輪ドラム A（three z = +0.46 → sculta y = -0.46） ---
+da_shell = mcutaway(pipe(0.2244, 0.215, 0.14, segs=24, axis=y, at=(-0.95, -0.46, 0.26)))
+da_mark = msteelDark(box(0.06, 0.126, 0.06, at=(-0.7476, -0.46, 0.26)))
+group("parking_slot/da_spin", ["da_shell", "da_mark"])
+da_backplate = mcastIron(cyl(0.22, 0.03, segs=24, axis=y, at=(-0.95, -0.39, 0.26)))
+da_heat = mheat(pipe(0.2134, 0.206, 0.1008, segs=24, axis=y, at=(-0.95, -0.46, 0.26)))
+da_shoe_l = msteelDark(box(0.066, 0.0784, 0.2464, at=(-1.082, -0.475, 0.26)))
+da_lining_l = mcopper(box(0.0165, 0.07, 0.2244, at=(-1.1172, -0.475, 0.26)))
+group("parking_slot/da_shoe_left", ["da_shoe_l", "da_lining_l"])
+da_shoe_r = msteelDark(box(0.066, 0.0784, 0.2464, at=(-0.818, -0.475, 0.26)))
+da_lining_r = mcopper(box(0.0165, 0.07, 0.2244, at=(-0.7828, -0.475, 0.26)))
+group("parking_slot/da_shoe_right", ["da_shoe_r", "da_lining_r"])
+da_wc_body = msteelDark(cyl(0.0308, 0.11, segs=16, axis=x, at=(-0.95, -0.47, 0.4228)))
+da_pist_a = mchrome(cyl(0.0198, 0.0352, segs=12, axis=x, at=(-1.0204, -0.47, 0.4228)))
+da_pist_b = mchrome(cyl(0.0198, 0.0352, segs=12, axis=x, at=(-0.8796, -0.47, 0.4228)))
+
+# --- 後輪ドラム B（three z = -0.46 → sculta y = +0.46） ---
+db_shell = mcutaway(pipe(0.2244, 0.215, 0.14, segs=24, axis=y, at=(-0.95, 0.46, 0.26)))
+db_mark = msteelDark(box(0.06, 0.126, 0.06, at=(-0.7476, 0.46, 0.26)))
+group("parking_slot/db_spin", ["db_shell", "db_mark"])
+db_backplate = mcastIron(cyl(0.22, 0.03, segs=24, axis=y, at=(-0.95, 0.53, 0.26)))
+db_heat = mheat(pipe(0.2134, 0.206, 0.1008, segs=24, axis=y, at=(-0.95, 0.46, 0.26)))
+db_shoe_l = msteelDark(box(0.066, 0.0784, 0.2464, at=(-1.082, 0.445, 0.26)))
+db_lining_l = mcopper(box(0.0165, 0.07, 0.2244, at=(-1.1172, 0.445, 0.26)))
+group("parking_slot/db_shoe_left", ["db_shoe_l", "db_lining_l"])
+db_shoe_r = msteelDark(box(0.066, 0.0784, 0.2464, at=(-0.818, 0.445, 0.26)))
+db_lining_r = mcopper(box(0.0165, 0.07, 0.2244, at=(-0.7828, 0.445, 0.26)))
+group("parking_slot/db_shoe_right", ["db_shoe_r", "db_lining_r"])
+db_wc_body = msteelDark(cyl(0.0308, 0.11, segs=16, axis=x, at=(-0.95, 0.45, 0.4228)))
+db_pist_a = mchrome(cyl(0.0198, 0.0352, segs=12, axis=x, at=(-1.0204, 0.45, 0.4228)))
+db_pist_b = mchrome(cyl(0.0198, 0.0352, segs=12, axis=x, at=(-0.8796, 0.45, 0.4228)))
+
+# --- ハンド・ブレーキ + ケーブル ---
+lever_bracket = mdarkMetal(box(0.16, 0.2, 0.16, at=(0.92, 0, 0.56)))
+lever_arm = msteelDark(box(0.46, 0.07, 0.05, at=(0.63, 0, 0.62)))
+lever_grip = mrubber(cyl(0.036, 0.14, segs=12, axis=y, at=(0.36, 0, 0.62)))
+group("parking_slot/parking_lever", ["lever_arm", "lever_grip"])
+
+cable_trunk = msteelDark(tube([
+  (0.7, -0.06, 0.6), (0.35, -0.2, 0.46), (-0.1, -0.12, 0.4), (-0.42, 0, 0.38)
+], r=0.014))
+equalizer = msteelDark(box(0.1, 0.16, 0.07, at=(-0.46, 0, 0.38)))
+cable_branch_a = msteelDark(tube([
+  (-0.46, 0, 0.38), (-0.7, -0.3, 0.36), (-0.9, -0.42, 0.32), (-0.95, -0.46, 0.3)
+], r=0.012))
+cable_branch_b = msteelDark(tube([
+  (-0.46, 0, 0.38), (-0.7, 0.3, 0.36), (-0.9, 0.42, 0.32), (-0.95, 0.46, 0.3)
+], r=0.012))
+group("parking_slot", [
+  "parking_chassis", "lever_bracket", "da_backplate", "da_heat", "da_wc_body", "da_pist_a", "da_pist_b",
+  "db_backplate", "db_heat", "db_wc_body", "db_pist_a", "db_pist_b",
+  "cable_trunk", "equalizer", "cable_branch_a", "cable_branch_b"
+])
+
+# ################################################################
+# 3) 倍力装置（真空助力器の剖面）
+# ################################################################
+pedal_bracket = mdarkMetal(box(0.16, 0.2, 0.1, at=(-1.62, 0, 1.01)))
+pedal_pivot = msteelDark(cyl(0.045, 0.26, segs=12, axis=y, at=(-1.62, 0, 0.95)))
+group("booster_slot/pedal_frame", ["pedal_bracket", "pedal_pivot"])
+
+pedal_lever = msteelDark(box(0.05, 0.032, 0.46, at=(-1.62, 0, 0.72)))
+pedal_pad = mrubber(box(0.08, 0.18, 0.2, at=(-1.6, 0, 0.42)))
+group("booster_slot/pedal_arm", ["pedal_lever", "pedal_pad"])
+
+pushrod_pedal = mchrome(cyl(0.028, 0.26, segs=10, axis=x, at=(-1.4, 0, 0.95)))
+
+booster_shell = mcutaway(pipe(0.24, 0.232, 0.5, segs=22, axis=x, at=(-0.95, 0, 0.95)))
+booster_rear_rim = msteelDark(cyl(0.25, 0.04, segs=22, axis=x, at=(-1.21, 0, 0.95)))
+booster_front_rim = msteelDark(cyl(0.25, 0.04, segs=22, axis=x, at=(-0.69, 0, 0.95)))
+group("booster_slot/brake_booster", ["booster_shell", "booster_rear_rim", "booster_front_rim"])
+
+dia_plate = mrubber(cyl(0.23, 0.02, segs=22, axis=x, at=(-1.0, 0, 0.95)))
+valve_body = msteelDark(box(0.14, 0.12, 0.12, at=(-1.0, 0, 0.95)))
+group("booster_slot/booster_diaphragm", ["dia_plate", "valve_body"])
+
+pushrod_main = mchrome(cyl(0.022, 0.42, segs=10, axis=x, at=(-0.4, 0, 0.95)))
+
+bm_bore = mglass(pipe(0.12, 0.112, 0.42, segs=20, axis=x, at=(0.05, 0, 0.95)))
+bm_front_cap = mcastIron(cyl(0.132, 0.045, segs=20, axis=x, at=(0.28, 0, 0.95)))
+bm_rear_cap = mcastIron(cyl(0.132, 0.05, segs=20, axis=x, at=(-0.18, 0, 0.95)))
+bm_reservoir_port = msteelDark(box(0.13, 0.13, 0.1, at=(0.05, 0, 1.12)))
+bm_outlet = msteelDark(cyl(0.036, 0.12, segs=10, axis=z, at=(0.21, 0, 1.11)))
+group("booster_slot/booster_master", [
+  "bm_bore", "bm_front_cap", "bm_rear_cap", "bm_reservoir_port", "bm_outlet"
+])
+bm_piston = mchrome(cyl(0.096, 0.1, segs=16, axis=x, at=(-0.05, 0, 0.95)))
+# 液柱：+X（three +X）方向に長さ 1 の単位形状（x 0.005..1.005）。pivot 基準に X スケール。
+bm_fluid = mfluid(cyl(0.1032, 1.0, segs=16, axis=x) | move(0.505, 0, 0.95))
+
+booster_line = msteelDark(tube([
+  (0.25, 0, 1.1), (0.5, -0.2, 1.05), (0.85, -0.35, 0.6), (1.15, -0.4, 0.1)
+], r=0.022))
+vacuum_line = msteelDark(tube([
+  (-0.95, 0, 1.19), (-1.15, -0.18, 1.5), (-1.55, -0.3, 1.6), (-1.95, -0.32, 1.45)
+], r=0.024))
+vacuum_port = msteelDark(cyl(0.04, 0.1, segs=10, axis=z, at=(-0.95, 0, 1.14)))
+engine_block = mcastIron(box(0.36, 0.34, 0.32, at=(-1.95, -0.3, 0.42)))
+intake_manifold = maluminum(box(0.4, 0.38, 0.06, at=(-1.95, -0.3, 0.6)))
+group("booster_slot", [
+  "pushrod_pedal", "pushrod_main", "bm_piston", "bm_fluid", "booster_line",
+  "vacuum_line", "vacuum_port", "engine_block", "intake_manifold"
+])

@@ -4,40 +4,109 @@
  *   abs … 4 轮 + 車輪速センサ + 制御装置（ECU）+ 油圧ユニット（4 条带流动的制动管路）
  *   parking … ハンド・ブレーキ + ケーブル + 後輪制动器（鼓式剖面）
  *   booster / booster-off … 真空助力器剖面（踏板 + 吸気負圧配管 + 主缸）
+ *
+ * 静的形状は Sculta モデル（models/scenes/brake-04.sculta）から読み込む。3 つのサブシステムは
+ * モデル内の abs_slot / parking_slot / booster_slot ノードに分かれており、three.js 側で
+ * 表示切替（setSlot）と剛体アニメーション・流れ粒子・ランプ・ゲージ・説明板を扱う。
  */
-import * as THREE from 'three';
 import {
-  createBoxMesh,
-  createCylinderMesh,
+  createFlow,
   createGauge,
+  createGlowMaterial,
   createLamp,
   createMaterials,
-  createPipe,
   createPlate,
-  createPlatform,
-  createWheel,
   defineScene,
   disposeMaterials,
   disposeObject,
-  setPartId,
+  loadScultaModel,
+  PALETTE,
+  type FlowHandle,
   type SceneDefinition,
   type SceneInstance,
   type SceneParams,
 } from '../../kit';
-import {
-  createBrakeDrumAssembly,
-  createBrakeLine,
-  createBrakePedalAssembly,
-  createMasterCylinder,
-  frac,
-  flag,
-  setGlow,
-  setSlot,
-  withAnchor,
-  type BrakeDrumAssemblyHandle,
-  type PedalHandle,
-  type MasterCylinderHandle,
-} from './brakes';
+import { frac, flag, setGlow, setSlot } from './brakes';
+
+/* ---------------- アニメーション基準値（.sculta と同じ値） ---------------- */
+const WHEEL_R = 0.26;
+/** 4 輪の中心（three 座標） */
+const ABS_WHEELS: [number, number, number][] = [
+  [0.95, WHEEL_R, 0.68],
+  [0.95, WHEEL_R, -0.68],
+  [-0.95, WHEEL_R, 0.68],
+  [-0.95, WHEEL_R, -0.68],
+];
+/** 駐車ブレーキの後輪ドラム（半径 0.22） */
+const REAR_DRUMS: [number, number, number][] = [
+  [-0.95, 0.26, 0.46],
+  [-0.95, 0.26, -0.46],
+];
+const REAR_DRUM_R = 0.22;
+const REAR_SHOE_L_X = -1.082;
+const REAR_SHOE_R_X = -0.818;
+const REAR_PISTON_A_X = -1.0204;
+const REAR_PISTON_B_X = -0.8796;
+const LEVER_Y = 0.62;
+
+const PEDAL_CENTER: [number, number, number] = [-1.62, 0.95, 0];
+const PEDAL_SWING = 0.34;
+const PUSHROD_X = -1.4;
+const DIAPHRAGM_X = -1.0;
+const MASTER_PISTON_X = -0.05;
+const MASTER_STROKE = 0.09;
+const MASTER_FLUID_START = 0.005;
+const MASTER_FLUID_END = 0.23;
+
+/* ---------------- 配管・ケーブルの中心線（three 座標） ---------------- */
+const ABS_LINE_PATHS: [number, number, number][][] = [
+  [
+    [0.55, 0.6, 0.12],
+    [0.8, 0.5, 0.4],
+    [0.95, 0.42, 0.58],
+  ],
+  [
+    [0.55, 0.6, -0.12],
+    [0.8, 0.5, -0.4],
+    [0.95, 0.42, -0.58],
+  ],
+  [
+    [0.18, 0.6, 0.12],
+    [-0.25, 0.52, 0.45],
+    [-0.72, 0.44, 0.6],
+    [-0.95, 0.42, 0.66],
+  ],
+  [
+    [0.18, 0.6, -0.12],
+    [-0.25, 0.52, -0.45],
+    [-0.72, 0.44, -0.6],
+    [-0.95, 0.42, -0.66],
+  ],
+];
+const CABLE_TRUNK_PATH: [number, number, number][] = [
+  [0.7, 0.6, 0.06],
+  [0.35, 0.46, 0.2],
+  [-0.1, 0.4, 0.12],
+  [-0.42, 0.38, 0],
+];
+const CABLE_BRANCH_PATHS: [number, number, number][][] = [0.68, -0.68].map((wz) => [
+  [-0.46, 0.38, 0],
+  [-0.7, 0.36, wz > 0 ? 0.3 : -0.3],
+  [-0.9, 0.32, wz > 0 ? 0.42 : -0.42],
+  [-0.95, 0.3, wz > 0 ? 0.46 : -0.46],
+]);
+const BOOSTER_LINE_PATH: [number, number, number][] = [
+  [0.25, 1.1, 0],
+  [0.5, 1.05, 0.2],
+  [0.85, 0.6, 0.35],
+  [1.15, 0.1, 0.4],
+];
+const VACUUM_PATH: [number, number, number][] = [
+  [-0.95, 1.19, 0],
+  [-1.15, 1.5, 0.18],
+  [-1.55, 1.6, 0.3],
+  [-1.95, 1.45, 0.32],
+];
 
 const scene: SceneDefinition = defineScene({
   id: 'brake-04',
@@ -261,387 +330,158 @@ const scene: SceneDefinition = defineScene({
     },
   ],
 
-  build(): SceneInstance {
+
+  async build(ctx): Promise<SceneInstance> {
     const mats = createMaterials();
-    const root = new THREE.Group();
-    root.name = 'brake-04-root';
+    /** ブレーキ液（発光アンバー・半透明） */
+    const fluidMat = createGlowMaterial(PALETTE.oil, 0.5, { opacity: 0.85, transparent: true });
+    /** 摩擦発熱（暗い状態で作成し、update で emissive を上げる） */
+    const heatMat = createGlowMaterial(PALETTE.hot, 0.05, { opacity: 0.4, transparent: true });
 
-    root.add(createPlatform({ width: 6, depth: 3.4 }));
-
-    /* ================================================================ */
-    /* 槽位（每次只显示一个；隐藏时整体沉到视口下方）                     */
-    /* ================================================================ */
-    const absSlot = new THREE.Group();
-    absSlot.name = 'abs-slot';
-    root.add(absSlot);
-
-    const parkingSlot = new THREE.Group();
-    parkingSlot.name = 'parking-slot';
-    root.add(parkingSlot);
-
-    const boosterSlot = new THREE.Group();
-    boosterSlot.name = 'booster-slot';
-    root.add(boosterSlot);
-
-    /* ================================================================ */
-    /* 1) ABS                                                           */
-    /* ================================================================ */
-    absSlot.add(
-      createBoxMesh([2.3, 0.08, 1.1], mats.darkMetal, {
-        position: [0, 0.5, 0],
-        name: 'abs-chassis',
-      }),
-    );
-
-    // 4 个车轮 + 车轮转速传感器
-    const absWheels: THREE.Group[] = [];
-    const wheelSpots: [number, number][] = [
-      [0.95, 0.68],
-      [0.95, -0.68],
-      [-0.95, 0.68],
-      [-0.95, -0.68],
-    ];
-    for (const [wx, wz] of wheelSpots) {
-      const wheel = createWheel({ radius: 0.26, width: 0.16, name: 'abs-wheel' });
-      wheel.position.set(wx, 0.26, wz);
-      absSlot.add(wheel);
-      absWheels.push(wheel);
-
-      const sensor = createCylinderMesh(0.032, 0.032, 0.1, mats.steel, {
-        position: [wx, 0.54, wz],
-        radialSegments: 10,
-        name: 'wheel-speed-sensor',
-      });
-      setPartId(sensor, 'wheel-speed-sensor');
-      absSlot.add(sensor);
-    }
-
-    // 油圧ユニット + 制御装置（ECU）
-    const absUnit = new THREE.Group();
-    absUnit.name = 'abs-unit';
-    absUnit.position.set(0.38, 0.66, 0);
-    absUnit.add(
-      createBoxMesh([0.42, 0.26, 0.32], mats.aluminum, { name: 'abs-unit-body' }),
-    );
-    for (const dx of [-0.12, 0.12]) {
-      absUnit.add(
-        createCylinderMesh(0.05, 0.05, 0.16, mats.steelDark, {
-          position: [dx, 0.2, 0.06],
-          radialSegments: 12,
-          name: 'valve',
-        }),
-      );
-    }
-    setPartId(absUnit, 'abs-unit');
-    absSlot.add(absUnit);
-
-    const absEcu = new THREE.Group();
-    absEcu.name = 'abs-ecu';
-    absEcu.position.set(-0.42, 0.68, 0);
-    absEcu.add(createBoxMesh([0.34, 0.16, 0.26], mats.plastic, { name: 'ecu-body' }));
-    absEcu.add(
-      createBoxMesh([0.16, 0.02, 0.1], mats.coolant, {
-        position: [0, 0.09, 0],
-        name: 'ecu-connector',
-      }),
-    );
-    setPartId(absEcu, 'abs-ecu');
-    absSlot.add(absEcu);
-
-    // ECU → 油圧ユニット 的信号线
-    const signalLine = createPipe({
-      points: [
-        [-0.24, 0.7, 0.12],
-        [-0.06, 0.78, 0.18],
-        [0.18, 0.78, 0.16],
-        [0.3, 0.72, 0.1],
-      ],
-      radius: 0.014,
-      material: mats.coolant,
-      tubularSegments: 20,
-      radialSegments: 6,
-      name: 'ecu-harness',
+    /* ---------------- Sculta モデル：ABS / 駐車ブレーキ / 倍力装置 ---------------- */
+    const model = await loadScultaModel('brake-04', {
+      mats,
+      rootName: 'brake-04-root',
+      materials: { brakeFluid: fluidMat, heatGlow: heatMat },
+      bindings: {
+        /* --- ABS --- */
+        abs_slot: { noPartId: true, pivot: [0, 0, 0] },
+        wa: { noPartId: true, pivot: ABS_WHEELS[0] },
+        wb: { noPartId: true, pivot: ABS_WHEELS[1] },
+        wc: { noPartId: true, pivot: ABS_WHEELS[2] },
+        wd: { noPartId: true, pivot: ABS_WHEELS[3] },
+        abs_sensor_a: { partId: 'wheel-speed-sensor', pivot: [0.95, 0.54, 0.68] },
+        abs_sensor_b: { partId: 'wheel-speed-sensor', pivot: [0.95, 0.54, -0.68] },
+        abs_sensor_c: { partId: 'wheel-speed-sensor', pivot: [-0.95, 0.54, 0.68] },
+        abs_sensor_d: { partId: 'wheel-speed-sensor', pivot: [-0.95, 0.54, -0.68] },
+        abs_unit: { partId: 'abs-unit', pivot: [0.38, 0.66, 0] },
+        abs_ecu: { partId: 'abs-ecu', pivot: [-0.42, 0.68, 0] },
+        /* --- 駐車ブレーキ --- */
+        parking_slot: { noPartId: true, pivot: [0, 0, 0] },
+        parking_lever: { partId: 'parking-lever', pivot: [0.86, LEVER_Y, 0] },
+        cable_trunk: { partId: 'parking-cable', pivot: [0.1, 0.42, 0.14] },
+        da_spin: { partId: 'rear-brake', pivot: REAR_DRUMS[0] },
+        db_spin: { partId: 'rear-brake', pivot: REAR_DRUMS[1] },
+        da_heat: { noPartId: true, pivot: REAR_DRUMS[0] },
+        db_heat: { noPartId: true, pivot: REAR_DRUMS[1] },
+        da_shoe_left: { noPartId: true, pivot: [REAR_SHOE_L_X, 0.26, 0.475] },
+        da_shoe_right: { noPartId: true, pivot: [REAR_SHOE_R_X, 0.26, 0.475] },
+        db_shoe_left: { noPartId: true, pivot: [REAR_SHOE_L_X, 0.26, -0.445] },
+        db_shoe_right: { noPartId: true, pivot: [REAR_SHOE_R_X, 0.26, -0.445] },
+        da_pist_a: { noPartId: true, pivot: [REAR_PISTON_A_X, 0.4228, 0.47] },
+        da_pist_b: { noPartId: true, pivot: [REAR_PISTON_B_X, 0.4228, 0.47] },
+        db_pist_a: { noPartId: true, pivot: [REAR_PISTON_A_X, 0.4228, -0.45] },
+        db_pist_b: { noPartId: true, pivot: [REAR_PISTON_B_X, 0.4228, -0.45] },
+        /* --- 倍力装置 --- */
+        booster_slot: { noPartId: true, pivot: [0, 0, 0] },
+        pedal_frame: { partId: 'booster-pedal', pivot: PEDAL_CENTER },
+        pedal_arm: { noPartId: true, pivot: PEDAL_CENTER },
+        pushrod_pedal: { noPartId: true, pivot: [PUSHROD_X, 0.95, 0] },
+        brake_booster: { partId: 'brake-booster', pivot: [-0.95, 0.95, 0] },
+        booster_diaphragm: { noPartId: true, pivot: [DIAPHRAGM_X, 0.95, 0] },
+        booster_master: { partId: 'booster-master', pivot: [0.05, 0.95, 0] },
+        bm_piston: { noPartId: true, pivot: [MASTER_PISTON_X, 0.95, 0] },
+        bm_fluid: { noPartId: true, pivot: [MASTER_FLUID_START, 0.95, 0] },
+        vacuum_line: { partId: 'vacuum-line', pivot: [-1.3, 1.55, 0.28] },
+      },
+      hotspots: ctx.hotspots,
     });
-    absSlot.add(signalLine.group);
+    const root = model.root;
 
-    // 油圧ユニット → 各车轮 的制动管路（带流动）
-    const wheelLinePoints: [number, number, number][][] = [
-      [
-        [0.55, 0.6, 0.12],
-        [0.8, 0.5, 0.4],
-        [0.95, 0.42, 0.58],
-      ],
-      [
-        [0.55, 0.6, -0.12],
-        [0.8, 0.5, -0.4],
-        [0.95, 0.42, -0.58],
-      ],
-      [
-        [0.18, 0.6, 0.12],
-        [-0.25, 0.52, 0.45],
-        [-0.72, 0.44, 0.6],
-        [-0.95, 0.42, 0.66],
-      ],
-      [
-        [0.18, 0.6, -0.12],
-        [-0.25, 0.52, -0.45],
-        [-0.72, 0.44, -0.6],
-        [-0.95, 0.42, -0.66],
-      ],
-    ];
-    const absLineFlows = wheelLinePoints.map((points) => {
-      const line = createBrakeLine(mats, {
-        points,
-        radius: 0.014,
-        segments: 22,
+    /* ---------------- スロット（表示切替） ---------------- */
+    const absSlot = model.find('abs_slot');
+    const parkingSlot = model.find('parking_slot');
+    const boosterSlot = model.find('booster_slot');
+
+    /* ---------------- ABS の可動部 ---------------- */
+    const absWheels = ['wa', 'wb', 'wc', 'wd'].map((name) => model.find(name));
+
+    /* ---------------- 駐車ブレーキの可動部 ---------------- */
+    const lever = model.find('parking_lever');
+    const rearDrums = ['da', 'db'].map((prefix) => ({
+      heat: model.find(`${prefix}_heat`),
+      shoeLeft: model.find(`${prefix}_shoe_left`),
+      shoeRight: model.find(`${prefix}_shoe_right`),
+      pistonA: model.find(`${prefix}_pist_a`),
+      pistonB: model.find(`${prefix}_pist_b`),
+    }));
+
+    /* ---------------- 倍力装置の可動部 ---------------- */
+    const pedalArm = model.find('pedal_arm');
+    const pushrod = model.find('pushrod_pedal');
+    const diaphragm = model.find('booster_diaphragm');
+    const masterPiston = model.find('bm_piston');
+    const masterFluid = model.find('bm_fluid');
+
+    /* ---------------- 流れ粒子（Points のみ three.js） ---------------- */
+    const absLineFlows: FlowHandle[] = ABS_LINE_PATHS.map((points) => {
+      const flow = createFlow({
+        paths: [points],
         color: 0x4fb3e8,
         count: 6,
         size: 0.036,
         speed: 0.3,
-        name: 'abs-brake-line',
+        opacity: 0.9,
+        name: 'abs-brake-line-flow',
       });
-      absSlot.add(line.group);
-      return line.flow;
+      absSlot.add(flow.group);
+      return flow;
     });
 
+    const cableTrunkFlow = createFlow({
+      paths: [CABLE_TRUNK_PATH],
+      color: 0xf5a524,
+      count: 6,
+      size: 0.035,
+      speed: 0.3,
+      opacity: 0.9,
+      name: 'parking-cable-flow',
+    });
+    parkingSlot.add(cableTrunkFlow.group);
+
+    const cableBranchFlows: FlowHandle[] = CABLE_BRANCH_PATHS.map((points) => {
+      const flow = createFlow({
+        paths: [points],
+        color: 0xf5a524,
+        count: 5,
+        size: 0.03,
+        speed: 0.3,
+        opacity: 0.9,
+        name: 'parking-cable-branch-flow',
+      });
+      parkingSlot.add(flow.group);
+      return flow;
+    });
+
+    const boosterLineFlow = createFlow({
+      paths: [BOOSTER_LINE_PATH],
+      color: 0xf5a524,
+      count: 8,
+      size: 0.04,
+      speed: 0.25,
+      opacity: 0.9,
+      name: 'booster-brake-line-flow',
+    });
+    boosterSlot.add(boosterLineFlow.group);
+    boosterLineFlow.update(0, 0); // 初期配置のみ（このシーンでは駆動しない）
+
+    const vacuumFlow = createFlow({
+      paths: [VACUUM_PATH],
+      color: 0x8ad8ff,
+      count: 8,
+      size: 0.04,
+      speed: 0.3,
+      opacity: 0.9,
+      name: 'vacuum-line-flow',
+    });
+    boosterSlot.add(vacuumFlow.group);
+
+    /* ---------------- ABS 警告ランプ（発光色が変わるので three.js） ---------------- */
     const absLamp = createLamp({ color: 0xff4d4d, radius: 0.06, on: false });
     absLamp.group.position.set(-0.42, 0.84, 0.14);
     absSlot.add(absLamp.group);
 
-    /* ================================================================ */
-    /* 2) 駐車ブレーキ                                                   */
-    /* ================================================================ */
-    parkingSlot.add(
-      createBoxMesh([2.3, 0.08, 1.0], mats.darkMetal, {
-        position: [0, 0.44, 0],
-        name: 'parking-chassis',
-      }),
-    );
-    // 前轮（普通车轮）
-    for (const wz of [0.68, -0.68]) {
-      const front = createWheel({ radius: 0.26, width: 0.16, name: 'front-wheel' });
-      front.position.set(0.95, 0.26, wz);
-      parkingSlot.add(front);
-    }
-    // 后轮：制动器（鼓式剖面）+ 车轮
-    const rearDrums: BrakeDrumAssemblyHandle[] = [];
-    for (const wz of [0.68, -0.68]) {
-      const rearWheel = createWheel({ radius: 0.26, width: 0.16, name: 'rear-wheel' });
-      rearWheel.position.set(-0.95, 0.26, wz);
-      parkingSlot.add(rearWheel);
-
-      const drum = createBrakeDrumAssembly(mats, { radius: 0.22, depth: 0.14 });
-      drum.group.position.set(-0.95, 0.26, wz > 0 ? 0.46 : -0.46);
-      setPartId(drum.group, 'rear-brake');
-      parkingSlot.add(drum.group);
-      rearDrums.push(drum);
-    }
-
-    // ハンド・ブレーキ（レバー + グリップ + ラチェット）
-    parkingSlot.add(
-      createBoxMesh([0.16, 0.16, 0.2], mats.darkMetal, {
-        position: [0.92, 0.56, 0],
-        name: 'lever-bracket',
-      }),
-    );
-    const lever = new THREE.Group();
-    lever.name = 'parking-lever';
-    lever.position.set(0.86, 0.62, 0);
-    lever.add(
-      createBoxMesh([0.46, 0.05, 0.07], mats.steelDark, {
-        position: [-0.23, 0, 0],
-        name: 'lever-arm',
-      }),
-    );
-    lever.add(
-      createCylinderMesh(0.036, 0.036, 0.14, mats.rubber, {
-        position: [-0.5, 0, 0],
-        rotation: [Math.PI / 2, 0, 0],
-        radialSegments: 12,
-        name: 'lever-grip',
-      }),
-    );
-    setPartId(lever, 'parking-lever');
-    parkingSlot.add(lever);
-
-    // ケーブル：レバー → イコライザ → 後輪左右
-    const cableTrunk = createPipe({
-      points: [
-        [0.7, 0.6, 0.06],
-        [0.35, 0.46, 0.2],
-        [-0.1, 0.4, 0.12],
-        [-0.42, 0.38, 0],
-      ],
-      radius: 0.014,
-      material: mats.steelDark,
-      flow: { color: 0xf5a524, count: 6, size: 0.035, speed: 0.3 },
-      tubularSegments: 28,
-      radialSegments: 6,
-      name: 'parking-cable',
-    });
-    parkingSlot.add(withAnchor(cableTrunk.group, [0.1, 0.42, 0.14], 'parking-cable'));
-
-    parkingSlot.add(
-      createBoxMesh([0.1, 0.07, 0.16], mats.steelDark, {
-        position: [-0.46, 0.38, 0],
-        name: 'equalizer',
-      }),
-    );
-    const cableBranches = [0.68, -0.68].map((wz) => {
-      const branch = createPipe({
-        points: [
-          [-0.46, 0.38, 0],
-          [-0.7, 0.36, wz > 0 ? 0.3 : -0.3],
-          [-0.9, 0.32, wz > 0 ? 0.42 : -0.42],
-          [-0.95, 0.3, wz > 0 ? 0.46 : -0.46],
-        ],
-        radius: 0.012,
-        material: mats.steelDark,
-        flow: { color: 0xf5a524, count: 5, size: 0.03, speed: 0.3 },
-        tubularSegments: 20,
-        radialSegments: 6,
-        name: 'parking-cable-branch',
-      });
-      parkingSlot.add(branch.group);
-      return branch.flow;
-    });
-
-    /* ================================================================ */
-    /* 3) 倍力装置（真空助力器剖面）                                      */
-    /* ================================================================ */
-    const boosterPedal: PedalHandle = createBrakePedalAssembly(mats, {
-      armLength: 0.46,
-      rodLength: 0.26,
-    });
-    boosterPedal.group.position.set(-1.62, 0.95, 0);
-    setPartId(boosterPedal.group, 'booster-pedal');
-    boosterSlot.add(boosterPedal.group);
-
-    // 助力器壳体（半透明剖面）
-    const boosterHouse = new THREE.Group();
-    boosterHouse.name = 'brake-booster';
-    boosterHouse.position.set(-0.95, 0.95, 0);
-    boosterHouse.add(
-      createCylinderMesh(0.24, 0.24, 0.5, mats.cutaway, {
-        rotation: [0, 0, Math.PI / 2],
-        radialSegments: 22,
-        openEnded: true,
-        name: 'booster-shell',
-      }),
-    );
-    boosterHouse.add(
-      createCylinderMesh(0.25, 0.25, 0.04, mats.steelDark, {
-        position: [-0.26, 0, 0],
-        rotation: [0, 0, Math.PI / 2],
-        radialSegments: 22,
-        name: 'booster-rear-rim',
-      }),
-    );
-    boosterHouse.add(
-      createCylinderMesh(0.25, 0.25, 0.04, mats.steelDark, {
-        position: [0.26, 0, 0],
-        rotation: [0, 0, Math.PI / 2],
-        radialSegments: 22,
-        name: 'booster-front-rim',
-      }),
-    );
-    setPartId(boosterHouse, 'brake-booster');
-    boosterSlot.add(boosterHouse);
-
-    // 膜片 + 阀体（随踏板位移）
-    const diaphragm = new THREE.Group();
-    diaphragm.name = 'booster-diaphragm';
-    diaphragm.position.set(-0.05, 0, 0);
-    diaphragm.add(
-      createCylinderMesh(0.23, 0.23, 0.02, mats.rubber, {
-        rotation: [0, 0, Math.PI / 2],
-        radialSegments: 22,
-        name: 'diaphragm-plate',
-      }),
-    );
-    diaphragm.add(createBoxMesh([0.14, 0.12, 0.12], mats.steelDark, { name: 'valve-body' }));
-    boosterHouse.add(diaphragm);
-    const diaphragmBaseX = -0.05;
-
-    // 输出推杆（助力器 → 主缸）
-    boosterSlot.add(
-      createCylinderMesh(0.022, 0.022, 0.42, mats.chrome, {
-        position: [-0.4, 0.95, 0],
-        rotation: [0, 0, Math.PI / 2],
-        radialSegments: 10,
-        name: 'booster-pushrod',
-      }),
-    );
-
-    // 主缸
-    const boosterMaster: MasterCylinderHandle = createMasterCylinder(mats, {
-      length: 0.42,
-      radius: 0.12,
-    });
-    boosterMaster.group.position.set(0.05, 0.95, 0);
-    setPartId(boosterMaster.group, 'booster-master');
-    boosterSlot.add(boosterMaster.group);
-
-    // 主缸 → 车轮 的油路（示意）
-    boosterSlot.add(
-      createPipe({
-        points: [
-          [0.25, 1.1, 0],
-          [0.5, 1.05, 0.2],
-          [0.85, 0.6, 0.35],
-          [1.15, 0.1, 0.4],
-        ],
-        radius: 0.022,
-        material: mats.steelDark,
-        flow: { color: 0xf5a524, count: 8, size: 0.04, speed: 0.25 },
-        tubularSegments: 28,
-        radialSegments: 8,
-        name: 'booster-brake-line',
-      }).group,
-    );
-
-    // 吸気負圧（真空）配管：倍力装置 ← エンジン（吸气侧）
-    const vacuum = createPipe({
-      points: [
-        [-0.95, 1.19, 0],
-        [-1.15, 1.5, 0.18],
-        [-1.55, 1.6, 0.3],
-        [-1.95, 1.45, 0.32],
-      ],
-      radius: 0.024,
-      material: mats.steelDark,
-      flow: { color: 0x8ad8ff, count: 8, size: 0.04, speed: 0.3 },
-      tubularSegments: 28,
-      radialSegments: 8,
-      name: 'vacuum-line',
-    });
-    boosterSlot.add(withAnchor(vacuum.group, [-1.3, 1.55, 0.28], 'vacuum-line'));
-
-    // 倍力装置顶部的真空接口
-    boosterSlot.add(
-      createCylinderMesh(0.04, 0.04, 0.1, mats.steelDark, {
-        position: [-0.95, 1.14, 0],
-        radialSegments: 10,
-        name: 'vacuum-port',
-      }),
-    );
-    // 发动机（进气歧管示意）
-    boosterSlot.add(
-      createBoxMesh([0.36, 0.32, 0.34], mats.castIron, {
-        position: [-1.95, 0.42, 0.3],
-        name: 'engine-block',
-      }),
-    );
-    boosterSlot.add(
-      createBoxMesh([0.4, 0.06, 0.38], mats.aluminum, {
-        position: [-1.95, 0.6, 0.3],
-        name: 'intake-manifold',
-      }),
-    );
-
-    /* ================================================================ */
-    /* 仪表 + 说明板（固定在场景里，随 mode 换内容）                       */
-    /* ================================================================ */
+    /* ---------------- 仪表 + 说明板 ---------------- */
     // 每个槽位各一个表（放在槽位内，随槽位一起隐藏，标题语义也对得上）
     const gaugeAbs = createGauge({
       title: '車輪の回転',
@@ -700,9 +540,7 @@ const scene: SceneDefinition = defineScene({
     });
     root.add(plate.group);
 
-    /* ================================================================ */
-    /* 帧更新                                                           */
-    /* ================================================================ */
+    /* ---------------- 帧更新 ---------------- */
     let absAngle = 0;
     let plateSig = '';
     const update = (dt: number, elapsed: number, params: SceneParams): void => {
@@ -727,7 +565,7 @@ const scene: SceneDefinition = defineScene({
         const surface = String(params.surface ?? 'dry');
         const locked = !absOn && slip > 0.45;
 
-        // 车轮转速：ABS 作動时保持转动，抱死时停止（示意）
+        // 車輪の回転：ABS 作動時は回転を保ち、抱死時は停止（示意）
         const ratio = locked ? 0 : absOn ? 1 - slip * 0.5 : 1 - slip * 0.9;
         absAngle += dt * 3 * Math.max(0, ratio);
         for (const wheel of absWheels) wheel.rotation.z = absAngle;
@@ -736,7 +574,7 @@ const scene: SceneDefinition = defineScene({
         // 液压脉动（ABS 作動时反复调节）
         const pulse = absOn ? 0.35 + 0.65 * Math.abs(Math.sin(elapsed * 9)) : 1;
         for (const flow of absLineFlows) {
-          flow?.update(elapsed, locked ? 0 : (0.2 + slip * 0.5) * pulse);
+          flow.update(elapsed, locked ? 0 : (0.2 + slip * 0.5) * pulse);
         }
         absLamp.setOn(locked);
 
@@ -746,11 +584,17 @@ const scene: SceneDefinition = defineScene({
       if (isParking) {
         const pull = frac(params, 'parking', 0);
         lever.rotation.z = -pull * 0.55;
-        cableTrunk.flow?.update(elapsed, 0.08 + pull * 0.6);
-        for (const branch of cableBranches) branch?.update(elapsed, 0.08 + pull * 0.6);
+        cableTrunkFlow.update(elapsed, 0.08 + pull * 0.6);
+        for (const flow of cableBranchFlows) flow.update(elapsed, 0.08 + pull * 0.6);
+        // ドラム側の制动蹄張り出し + ホイール・シリンダのピストン + 摩擦発熱
+        const clamp = Math.min(1, pull * 1.1);
+        const out = clamp * REAR_DRUM_R * 0.075;
         for (const drum of rearDrums) {
-          drum.setBrake(Math.min(1, pull * 1.1));
-          setGlow(drum.heat, 0.02 + pull * 0.6);
+          drum.shoeLeft.position.x = REAR_SHOE_L_X - out;
+          drum.shoeRight.position.x = REAR_SHOE_R_X + out;
+          drum.pistonA.position.x = REAR_PISTON_A_X - out * 0.5;
+          drum.pistonB.position.x = REAR_PISTON_B_X + out * 0.5;
+          setGlow([drum.heat], 0.02 + pull * 0.6);
         }
         parkedAmount = pull;
         sig = `parking|${pull > 0.05 ? 'on' : 'off'}`;
@@ -759,10 +603,19 @@ const scene: SceneDefinition = defineScene({
       if (isBooster) {
         const pedalAmount = frac(params, 'pedal', 0);
         const assist = boosterVac ? 1 : 0.4;
-        boosterPedal.setPedal(pedalAmount);
-        diaphragm.position.x = diaphragmBaseX + pedalAmount * (boosterVac ? 0.1 : 0.045);
-        boosterMaster.setStroke(pedalAmount * (boosterVac ? 1 : 0.55));
-        vacuum.flow?.update(elapsed, boosterVac ? 0.3 : 0);
+        // 踏板：アーム回転 + 推杆移動
+        pedalArm.rotation.z = pedalAmount * PEDAL_SWING;
+        pushrod.position.x = PUSHROD_X + pedalAmount * 0.05;
+        // ダイヤフラム（真空ありのほうが大きく動く）
+        diaphragm.position.x = DIAPHRAGM_X + pedalAmount * (boosterVac ? 0.1 : 0.045);
+        // 主缸：ピストン移動 + 液柱の伸縮
+        const stroke = pedalAmount * (boosterVac ? 1 : 0.55);
+        const pistonX = MASTER_PISTON_X + stroke * MASTER_STROKE;
+        masterPiston.position.x = pistonX;
+        const fluidStart = pistonX + 0.055;
+        masterFluid.position.x = fluidStart;
+        masterFluid.scale.x = Math.max(0.02, MASTER_FLUID_END - fluidStart);
+        vacuumFlow.update(elapsed, boosterVac ? 0.3 : 0);
         pressured = Math.min(1, pedalAmount * assist);
         sig = `booster|${boosterVac ? 'on' : 'off'}`;
       }
@@ -841,11 +694,14 @@ const scene: SceneDefinition = defineScene({
         gaugeParking.dispose();
         gaugeBooster.dispose();
         plate.dispose();
-        for (const flow of absLineFlows) flow?.dispose();
-        cableTrunk.flow?.dispose();
-        for (const branch of cableBranches) branch?.dispose();
-        vacuum.flow?.dispose();
+        for (const flow of absLineFlows) flow.dispose();
+        cableTrunkFlow.dispose();
+        for (const flow of cableBranchFlows) flow.dispose();
+        boosterLineFlow.dispose();
+        vacuumFlow.dispose();
         disposeMaterials(mats);
+        fluidMat.dispose();
+        heatMat.dispose();
         disposeObject(root);
       },
     };
