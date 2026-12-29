@@ -746,7 +746,7 @@ export default function UnitReader({
                 <div className="reading-stage-meta">
                   <span className="badge badge-cyan">3D 対応</span>
                   <span className="reading-stage-hint muted">
-                    拖拽旋转 · 双指/滚轮缩放 · 点击标签查看零件
+                    拖拽旋转 · 双指/滚轮缩放 · 点击零件查看说明
                   </span>
                 </div>
                 <ThreeViewport definition={sceneDef} className="reading-tv-pane" />

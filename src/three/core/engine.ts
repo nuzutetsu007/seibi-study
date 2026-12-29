@@ -4,10 +4,10 @@
  * 职责：WebGLRenderer / PerspectiveCamera / 灯光 / OrbitControls / ResizeObserver /
  * 帧循环（页面隐藏、离屏、prefers-reduced-motion 时暂停或按需渲染）/ raycast 拾取 /
  * 悬停与选中高亮（首次克隆材质再改 emissive，避免污染共享材质）/ 相机预设缓动 /
- * 热点标签投影回调 / 完整 dispose。
+ * 完整 dispose。
  *
  * React 层（ThreeViewport）只持有本类实例，通过 setParams / setPreset /
- * setHighlight / setSelected / setLabelsVisible / setAutoRotate / resetCamera 驱动。
+ * setHighlight / setSelected / setAutoRotate / resetCamera 驱动。
  */
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
@@ -15,7 +15,6 @@ import { HIGHLIGHT_COLORS } from './materials';
 import { disposeObject, resolvePartId } from './parts';
 import type {
   CameraPreset,
-  LabelProjectionMap,
   SceneDefinition,
   SceneInstance,
   SceneParams,
@@ -31,8 +30,6 @@ export interface SceneEngineOptions {
   onSelect?: (id: string | null) => void;
   /** 悬停拾取（离开零件传 null） */
   onHover?: (id: string | null) => void;
-  /** 每帧（仅在标签开启时）回调热点投影坐标（CSS 像素，容器局部） */
-  onProjections?: (projections: LabelProjectionMap) => void;
   /** 结构 / 资源错误 */
   onError?: (message: string) => void;
 }
@@ -100,21 +97,17 @@ export class SceneEngine {
 
   private readonly onSelectCb?: (id: string | null) => void;
   private readonly onHoverCb?: (id: string | null) => void;
-  private readonly onProjectionsCb?: (projections: LabelProjectionMap) => void;
   private readonly onErrorCb?: (message: string) => void;
 
   private params: SceneParams;
   private highlightIds: string[] = [];
   private hoveredId: string | null = null;
   private selectedId: string | null = null;
-  private labelsVisible = true;
   private autoRotate = false;
   private reducedMotion = false;
 
   /** partId → 网格集合（用于高亮） */
   private partMeshes = new Map<string, THREE.Mesh[]>();
-  /** partId（对象自身的 userData.partId）→ 对象集合（用于 followPart 标签） */
-  private partAnchors = new Map<string, THREE.Object3D[]>();
   /** 可拾取网格 */
   private pickables: THREE.Mesh[] = [];
 
@@ -123,8 +116,6 @@ export class SceneEngine {
 
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointerNdc = new THREE.Vector2();
-  private readonly tmpWorld = new THREE.Vector3();
-  private readonly tmpProjected = new THREE.Vector3();
 
   private readonly pointer = {
     x: 0,
@@ -157,7 +148,6 @@ export class SceneEngine {
     this.definition = options.definition;
     this.onSelectCb = options.onSelect;
     this.onHoverCb = options.onHover;
-    this.onProjectionsCb = options.onProjections;
     this.onErrorCb = options.onError;
 
     const initialParams = defaultParamsOf(options.definition);
@@ -378,12 +368,6 @@ export class SceneEngine {
     this.requestRender();
   }
 
-  setLabelsVisible(visible: boolean): void {
-    if (this.labelsVisible === visible) return;
-    this.labelsVisible = visible;
-    this.requestRender();
-  }
-
   setAutoRotate(enabled: boolean): void {
     this.autoRotate = enabled;
     this.controls.autoRotate = enabled && !this.reducedMotion;
@@ -474,7 +458,6 @@ export class SceneEngine {
     this.lights.length = 0;
     this.scene.clear();
     this.partMeshes.clear();
-    this.partAnchors.clear();
     this.pickables = [];
     try {
       this.renderer.renderLists.dispose();
@@ -567,7 +550,6 @@ export class SceneEngine {
       this.instance.update(dt, this.elapsed, this.params);
     }
     this.renderer.render(this.scene, this.camera);
-    this.emitProjections();
 
     if (this.continuous || this.tween !== null) this.scheduleFrame();
   };
@@ -619,17 +601,10 @@ export class SceneEngine {
 
   private rebuildParts(): void {
     this.partMeshes = new Map();
-    this.partAnchors = new Map();
     this.pickables = [];
     const root = this.root;
     if (!root) return;
     root.traverse((obj) => {
-      const directId = obj.userData.partId;
-      if (typeof directId === 'string' && directId.length > 0) {
-        const list = this.partAnchors.get(directId) ?? [];
-        list.push(obj);
-        this.partAnchors.set(directId, list);
-      }
       const mesh = obj as THREE.Mesh;
       if (mesh.isMesh) {
         const id = resolvePartId(mesh, root);
@@ -740,38 +715,6 @@ export class SceneEngine {
     this.refreshHighlights();
     this.onSelectCb?.(id);
     this.requestRender();
-  }
-
-  /* ------------------------------------------------------------------ */
-  /* 内部：标签投影                                                     */
-  /* ------------------------------------------------------------------ */
-
-  private emitProjections(): void {
-    if (!this.onProjectionsCb || !this.labelsVisible || !this.ready || !this.root) return;
-    const out: LabelProjectionMap = {};
-    for (const hotspot of this.definition.hotspots) {
-      const world = this.tmpWorld;
-      const anchor =
-        hotspot.followPart === true ? this.partAnchors.get(hotspot.id)?.[0] : undefined;
-      if (anchor) {
-        anchor.getWorldPosition(world);
-      } else {
-        world.set(hotspot.position[0], hotspot.position[1], hotspot.position[2]);
-        this.root.localToWorld(world);
-      }
-      const projected = this.tmpProjected.copy(world).project(this.camera);
-      const rawX = (projected.x * 0.5 + 0.5) * this.width;
-      const rawY = (-projected.y * 0.5 + 0.5) * this.height;
-      const inFront = projected.z > -1 && projected.z < 1;
-      const within = rawX > 0 && rawX < this.width && rawY > 0 && rawY < this.height;
-      out[hotspot.id] = {
-        x: Math.min(this.width - 8, Math.max(8, rawX)),
-        y: Math.min(this.height - 8, Math.max(8, rawY)),
-        visible: inFront && within,
-        depth: projected.z,
-      };
-    }
-    this.onProjectionsCb(out);
   }
 
   /* ------------------------------------------------------------------ */

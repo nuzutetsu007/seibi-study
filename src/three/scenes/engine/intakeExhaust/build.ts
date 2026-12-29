@@ -23,7 +23,6 @@ import { createCurve, disposeObject } from '../../../core/parts';
 import { clamp, pistonOffset } from '../../../core/kinematics';
 import { loadScultaModel } from '../../../kit';
 import type { SceneBuildContext, SceneInstance, SceneParams } from '../../../core/types';
-import { layoutLabels, type DeclutterLabel, type ScreenRect } from './declutter';
 import { createFlowEffects } from './effects';
 import {
   createPanelTexture,
@@ -232,28 +231,6 @@ export async function buildIntakeExhaustScene(ctx: SceneBuildContext): Promise<S
 
   /* ------------------- 标签投影锚点（屏幕空间避让用） ------------------- */
   // 先于零件加入 root：引擎 followPart 取第一个同 partId 对象，会同这些锚点投影标签。
-  const LABEL_BASES: { id: string; label: string; base: [number, number, number] }[] = [
-    { id: 'air-cleaner', label: 'エア・クリーナ', base: [-3.15, 2.97, 0.15] },
-    { id: 'element', label: 'エレメント', base: [-3.15, 2.7, 0.15] },
-    { id: 'throttle', label: 'スロットル・バルブ', base: [-2.1, 2.95, -0.55] },
-    { id: 'intake-manifold', label: 'インテーク・マニホールド', base: [0, 2.95, -0.55] },
-    { id: 'exhaust-manifold', label: '排気マニホールド', base: [0.225, 2.52, 0.72] },
-    { id: 'muffler', label: 'マフラ', base: [3.7, 0.66, 0.15] },
-    { id: 'exhaust-gas', label: '排気ガス', base: [5.95, 0.55, 0.84] },
-    { id: 'oil-level-gauge', label: 'オイル・レベル・ゲージ', base: [-1.98, 2.88, 0.45] },
-    { id: 'reserve-tank', label: 'リザーブ・タンク', base: [-2.5, 1.11, 0.35] },
-    { id: 'warning-lamp', label: '警告灯', base: [-2.9, 1.95, 1.5] },
-  ];
-  const labelAnchors: DeclutterLabel[] = LABEL_BASES.map((def) => {
-    const anchor = new THREE.Object3D();
-    anchor.name = `label-anchor:${def.id}`;
-    anchor.userData.partId = def.id;
-    anchor.position.set(def.base[0], def.base[1], def.base[2]);
-    root.add(anchor);
-    return { id: def.id, label: def.label, anchor, base: new THREE.Vector3(def.base[0], def.base[1], def.base[2]) };
-  });
-  const labelObstacles: ScreenRect[] = [];
-
   /* ---------------------- シーン専用マテリアル（材質名で割り当て） ---------------------- */
   const wallMat = stdMat(0x161d27, { metalness: 0.12, roughness: 0.92 });
   const slatMat = stdMat(0x39434f, { metalness: 0.75, roughness: 0.4 });
@@ -601,17 +578,6 @@ export async function buildIntakeExhaustScene(ctx: SceneBuildContext): Promise<S
         showFlow,
         coLevel,
       });
-
-      /* ---------------- 标签避让（避开标题 / 工具条，消除互相重叠） ---------------- */
-      const el = ctx.renderer.domElement;
-      const cssW = el.clientWidth > 1 ? el.clientWidth : 640;
-      const cssH = el.clientHeight > 1 ? el.clientHeight : 400;
-      labelObstacles.length = 0;
-      labelObstacles.push(
-        { x1: 0, y1: 0, x2: Math.min(cssW * 0.55, 280), y2: 58 },
-        { x1: Math.max(0, cssW - 250), y1: 0, x2: cssW, y2: 56 },
-      );
-      layoutLabels(labelAnchors, ctx.camera, ctx.renderer, labelObstacles);
     },
 
     dispose() {

@@ -15,7 +15,6 @@ import { disposeObject } from '../../../core/parts';
 import { loadScultaModel } from '../../../kit';
 import type { SceneBuildContext, SceneInstance, SceneParams } from '../../../core/types';
 import { CARD_FONT, createLabelCard, placeHudCard, roundRectPath } from './label';
-import { layoutLabels, type DeclutterLabel, type ScreenRect } from './declutter';
 
 const DEG = Math.PI / 180;
 
@@ -133,35 +132,7 @@ export async function buildStructure(ctx: SceneBuildContext): Promise<SceneInsta
   root.name = 'engine-02-root';
   const extraMaterials: THREE.Material[] = [];
 
-  /* ------------------------- 标签投影锚点（避让用） ------------------------- */
-  // 先于零件加入 root：engine 的 followPart 取第一个同 partId 对象，因此这些锚点优先于模型节点；
-  // 每帧由 layoutLabels() 在屏幕空间避让后回写位置。
-  const LABEL_BASES: { id: string; label: string; base: [number, number, number] }[] = [
-    { id: 'cylinder-head', label: 'シリンダ・ヘッド', base: [0, 2.56, 0] },
-    { id: 'cylinder-block', label: 'シリンダ・ブロック', base: [0.02, 1.19, 0.02] },
-    { id: 'cylinder', label: 'シリンダ', base: [-2.45, 2.25, 0.6] },
-    { id: 'piston', label: 'ピストン', base: [-2.18, 0.59, 0.9] },
-    { id: 'piston-ring', label: 'ピストン・リング', base: [-2.27, 1.16, 0.9] },
-    { id: 'conrod', label: 'コンロッド', base: [-2.3, 0.0, 1.05] },
-    { id: 'crankshaft', label: 'クランクシャフト', base: [0.02, 0.45, 0.03] },
-    { id: 'flywheel', label: 'フライホイール', base: [2.18, 0.62, 0] },
-    { id: 'camshaft', label: 'カムシャフト', base: [0, 3.01, 0] },
-    { id: 'timing-chain', label: 'タイミングチェーン', base: [-2.8, 3.09, 0.07] },
-    { id: 'oil-pan', label: 'オイル・パン', base: [0.06, -0.13, 0.06] },
-    { id: 'combustion-chamber', label: '燃焼室', base: [-2.27, 1.72, 0.77] },
-    { id: 'compression-ratio', label: '圧縮比', base: [3.0, 2.6, 0.5] },
-  ];
-  const labelAnchors: DeclutterLabel[] = LABEL_BASES.map((def) => {
-    const anchor = new THREE.Object3D();
-    anchor.name = `label-anchor:${def.id}`;
-    anchor.userData.partId = def.id;
-    anchor.position.set(def.base[0], def.base[1], def.base[2]);
-    root.add(anchor);
-    return { id: def.id, label: def.label, anchor, base: new THREE.Vector3(def.base[0], def.base[1], def.base[2]) };
-  });
-  const labelObstacles: ScreenRect[] = [];
-
-  /* ------------------------- 半透明 / ガス用の専用材質 ------------------------- */
+  /* ------------------------- 专用材质 / ガス用の専用材質 ------------------------- */
   // カットアウェイ切替のため、ブロック外殻とヘッド外殻は専用材質（透明↔不透明を交代）
   const blockCutMat = new THREE.MeshStandardMaterial({
     color: PALETTE.castIron,
@@ -380,20 +351,6 @@ export async function buildStructure(ctx: SceneBuildContext): Promise<SceneInsta
       minWidthPx: 140,
       maxWidthPx: 232,
     });
-
-    // 标签屏幕空间避让：避开 HUD 状态牌、标题与右上工具条，并消除标签之间的重叠
-    const el = ctx.renderer.domElement;
-    const cssW = el.clientWidth > 1 ? el.clientWidth : 640;
-    const cssH = el.clientHeight > 1 ? el.clientHeight : 400;
-    const cardPxW = Math.min(232, Math.max(140, cssW * 0.34));
-    const cardH = cardPxW * (300 / 680);
-    labelObstacles.length = 0;
-    labelObstacles.push(
-      { x1: 0, y1: 0, x2: Math.min(cssW * 0.55, 280), y2: 58 }, // 左上：标题
-      { x1: Math.max(0, cssW - 250), y1: 0, x2: cssW, y2: 56 }, // 右上：工具条
-      { x1: 12, y1: cssH - 12 - cardH, x2: 12 + cardPxW, y2: cssH - 12 }, // 左下：HUD 状态牌
-    );
-    layoutLabels(labelAnchors, ctx.camera, ctx.renderer, labelObstacles);
   }
 
   return {

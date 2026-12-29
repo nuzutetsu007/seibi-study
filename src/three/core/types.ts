@@ -89,18 +89,3 @@ export interface SceneDefinition {
   build(ctx: SceneBuildContext): SceneInstance | Promise<SceneInstance>;
 }
 
-/* ------------------------------------------------------------------ */
-/* 引擎内部使用 / ThreeViewport 回调用的辅助类型                        */
-/* ------------------------------------------------------------------ */
-
-/** 热点标签投影到视口的坐标（CSS 像素，相对 canvas 容器，已 clamp 在容器内） */
-export interface LabelProjection {
-  x: number;
-  y: number;
-  /** 是否在视口内（false 时隐藏标签） */
-  visible: boolean;
-  /** 归一化深度（-1..1，越小越近），用于 z-index 排序 */
-  depth: number;
-}
-
-export type LabelProjectionMap = Record<string, LabelProjection>;

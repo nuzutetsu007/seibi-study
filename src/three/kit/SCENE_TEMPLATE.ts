@@ -5,7 +5,8 @@
  * 复制后请改：id（= 文件名 = 单元 id）、titleJa/titleZh（= 单元标题）、camera / presets /
  * params / hotspots / steps / build 里的模型；hotspot.description 只复述该单元正文已有结论。
  *
- * 标签避让：不用写任何代码，ThreeViewport 会自动处理标签互不重叠 / 不出界 / 避开标题和工具条。
+ * 零件说明：模型上不显示标签；点击零件后 ThreeViewport 会在画布外侧渲染说明卡。
+ * hotspot 只需给 position / followPart 与 label/description，无需编写标签避让。
  */
 import * as THREE from 'three';
 import {

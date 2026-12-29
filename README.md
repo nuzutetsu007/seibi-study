@@ -48,12 +48,11 @@ src/
   assets/figures/           题目配图（逐字节复制自旧版）
   three/
     core/types.ts           ★ 场景契约（SceneDefinition / SceneParamDef / SceneHotspot / SceneStep / CameraPreset / SceneInstance）
-    core/engine.ts          ★ 渲染引擎（renderer / camera / 灯光 / OrbitControls / 拾取 / 高亮 / 帧循环 / 暂停 / 标签投影 / dispose）
+    core/engine.ts          ★ 渲染引擎（renderer / camera / 灯光 / OrbitControls / 拾取 / 高亮 / 帧循环 / 暂停 / dispose）
     core/materials.ts       统一材质调色板（createMaterials / PALETTE / HIGHLIGHT_COLORS / createGlowMaterial / disposeMaterials / forEachMaterial）
     core/parts.ts           共享几何 helper（box / cylinder / sphere / torus / curve / tube / spring / gear / particle / setPartId / findPart / disposeObject …）
     core/kinematics.ts      纯函数运动学（pistonOffset / strokeOf / valveStateOf / thermostatOpening …）
-    core/labelLayout.ts     热点标签统一屏幕空间避让（纯函数；ThreeViewport 自动调用）
-    ThreeViewport.tsx       ★ React 容器（唯一 3D 入口；自动量 DOM 标签并避让）
+    ThreeViewport.tsx       ★ React 容器（唯一 3D 入口；选中零件后在外侧渲染说明卡）
     scenes/registry.ts      ★ 场景注册表（内置 6 个 + import.meta.glob 自动注册 scenes/units/*.ts）
     scenes/units/<unitId>.ts 第 2–8 章单元场景（自动注册，一个单元一个文件）
     kit/                    共享 3D kit（flow / gauge / plate / explode / prefabs / index + SCENE_TEMPLATE + KIT.md）
@@ -116,7 +115,7 @@ import { getSceneDefinition } from '../../three/scenes/registry';
 ```
 
 - props：`{ definition: SceneDefinition; className?: string; onSelectHotspot?: (id: string | null) => void }`
-- 自带：顶部标题（日/中）、重置视角 / 标签 / 自动旋转、按 `definition.params` 自动生成的控件、`definition.steps` 引导步骤与说明、投影到屏幕的热点标签、选中零件说明卡、WebGL 不可用时的降级提示（含可点击零件列表）。
+- 自带：顶部标题（日/中）、重置视角 / 自动旋转、按 `definition.params` 自动生成的控件、`definition.steps` 引导步骤与说明、选中后画布外侧懒渲染的零件说明卡、WebGL 不可用时的降级提示（含可点击零件列表）。
 - 参数状态在 ThreeViewport 内部管理并通过 `setParams` 推给引擎；不要在外部每帧 setState。
 - 视口不可见 / 页面隐藏 / `prefers-reduced-motion` 时自动暂停或按需渲染；卸载自动 dispose。
 
@@ -155,15 +154,15 @@ export const xxxScene: SceneDefinition = {
    （**不用改 registry.ts**；重复 id / 缺 default / id 不匹配时 console.error 并跳过）。
    模板见 `src/three/kit/SCENE_TEMPLATE.ts`，API 见 `src/three/kit/KIT.md`。
 2. 内置场景（engine-01…05 / garage）仍在 `src/three/scenes/engine/` 与 `registry.ts` 的 `SCENE_REGISTRY` 里。
-3. 标签避让已由 `ThreeViewport` 统一处理（量 DOM 标签宽高 + 贪心避让 + 避开标题/工具条/说明卡），
+3. 零件交互由 `ThreeViewport` 统一处理：模型上不显示浮动标签，点击模型零件后在画布外侧渲染说明卡（仅选中时挂载）；
    新场景只给 `hotspots[].position` / `followPart`，无需自己写 declutter。
 4. `pnpm typecheck && pnpm validate:content && pnpm build`。
 
 ### 引擎 API（`src/three/core/engine.ts`）
 
-`SceneEngine`：`setParams(patch)`、`setParam(key, value)`、`getParams()`、`setHighlight(ids)`、`setSelected(id)`、`getSelected()`、`setHoveredPart(id)`、`setLabelsVisible(bool)`、`setAutoRotate(bool)`、`setPreset(id, immediate?)`、`resetCamera(immediate?)`、`refreshParts()`、`listPartIds()`、`resize()`、`dispose()`。
+`SceneEngine`：`setParams(patch)`、`setParam(key, value)`、`getParams()`、`setHighlight(ids)`、`setSelected(id)`、`getSelected()`、`setHoveredPart(id)`、`setAutoRotate(bool)`、`setPreset(id, immediate?)`、`resetCamera(immediate?)`、`refreshParts()`、`listPartIds()`、`resize()`、`dispose()`。
 另有纯函数 `defaultParamsOf(definition)`、`isWebGLAvailable()`。
-引擎构造参数：`{ canvas, container, definition, params?, onSelect?, onHover?, onProjections?, onError? }`。
+引擎构造参数：`{ canvas, container, definition, params?, onSelect?, onHover?, onError? }`。
 
 ## CSS 变量（`src/styles/tokens.css`，全部可复用）
 

@@ -25,7 +25,6 @@ import {
 } from '../../core/parts';
 import { loadScultaModel } from '../../kit';
 import type { SceneBuildContext, SceneDefinition, SceneInstance } from '../../core/types';
-import { layoutLabels, type DeclutterLabel, type ScreenRect } from './lubrication/declutter';
 import {
   createPressureGauge,
   createRolePlaque,
@@ -316,31 +315,6 @@ export const lubricationScene: SceneDefinition = {
     root.name = 'engine-03-root';
     const textures: THREE.Texture[] = [];
     const extraMaterials: THREE.Material[] = [];
-
-    /* ----------------------- ホットスポット用アンカー（标签避让） ----------------------- */
-    // 先于模型加入 root：引擎 followPart 取第一个同 partId 对象，会同这些锚点投影标签；
-    // 每帧由 layoutLabels() 在屏幕空间避让后回写位置（「粘度」与「働き」也不再重叠）。
-    const LABEL_BASES: { id: string; label: string; base: [number, number, number] }[] = [
-      { id: 'oil-pan', label: 'オイル・パン', base: [0.15, 0.2, 0.6] },
-      { id: 'oil-pump', label: 'オイル・ポンプ', base: [-1.15, 0.55, 0.5] },
-      { id: 'oil-filter', label: 'オイル・フィルタ', base: [1.95, 1.7, 0.5] },
-      { id: 'oil-cooler', label: 'オイル・クーラ', base: [2.05, 0.7, 0.55] },
-      { id: 'oil-gallery', label: '主油道', base: [0.1, 0.66, 0.46] },
-      { id: 'crankshaft-bearing', label: 'クランクシャフト軸受', base: [1.0, 1.2, 0.45] },
-      { id: 'camshaft', label: 'カムシャフト', base: [0.1, 2.36, -0.08] },
-      { id: 'oil-warning-lamp', label: '油圧警告灯', base: [2.34, 1.95, 0.45] },
-      { id: 'viscosity', label: '粘度', base: [-2.72, 2.02, 0.42] },
-      { id: 'oil-roles', label: 'オイルの 5つの働き', base: [-2.02, 1.3, 0.42] },
-    ];
-    const labelAnchors: DeclutterLabel[] = LABEL_BASES.map((def) => {
-      const anchor = new THREE.Object3D();
-      anchor.name = `label-anchor:${def.id}`;
-      anchor.userData.partId = def.id;
-      anchor.position.set(def.base[0], def.base[1], def.base[2]);
-      root.add(anchor);
-      return { id: def.id, label: def.label, anchor, base: new THREE.Vector3(def.base[0], def.base[1], def.base[2]) };
-    });
-    const labelObstacles: ScreenRect[] = [];
 
     /* --------------------- 半透明パーツ用の専用材質（Sculta の材質名に割り当て） --------------------- */
     const cutShellMat = createGlowMaterial(PALETTE.aluminum, 0.12, { opacity: 0.2, transparent: true });
@@ -637,17 +611,6 @@ export const lubricationScene: SceneDefinition = {
           }
           flow.attr.needsUpdate = true;
         }
-
-        /* ---------------- 标签避让（避开标题 / 工具条，消除互相重叠与裁切） ---------------- */
-        const el = ctx.renderer.domElement;
-        const cssW = el.clientWidth > 1 ? el.clientWidth : 640;
-        const cssH = el.clientHeight > 1 ? el.clientHeight : 400;
-        labelObstacles.length = 0;
-        labelObstacles.push(
-          { x1: 0, y1: 0, x2: Math.min(cssW * 0.55, 280), y2: 58 },
-          { x1: Math.max(0, cssW - 250), y1: 0, x2: cssW, y2: 56 },
-        );
-        layoutLabels(labelAnchors, ctx.camera, ctx.renderer, labelObstacles);
       },
       dispose() {
         for (const tex of textures) tex.dispose();

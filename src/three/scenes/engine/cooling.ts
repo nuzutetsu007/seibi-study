@@ -23,13 +23,6 @@ import {
   createTempGauge,
   paintFluid,
 } from './cooling/panel';
-import {
-  collectHudObstacles,
-  layoutLabels,
-  projectObjectRect,
-  type LabelAnchorItem,
-  type ScreenRect,
-} from './cooling/declutter';
 
 /* ----------------------------- 布局常量 ----------------------------- */
 const JACKET_X = [-1.6, -1.1, -0.6];
@@ -45,25 +38,6 @@ const AIR = new THREE.Color(0xcfeaff);
 
 function clamp01(v: number): number {
   return v < 0 ? 0 : v > 1 ? 1 : v;
-}
-
-/**
- * ホットスポットの投影アンカー（単なる Object3D、当たり判定には入らない）。
- * root の先頭に置くことで、エンジンの followPart 投影がこのアンカーを使う。
- * 位置は毎フレーム layoutLabels() が上書きする（基準位置は hotspot.position）。
- */
-function addAnchor(root: THREE.Object3D, hotspot: SceneDefinition['hotspots'][number]): LabelAnchorItem {
-  const anchor = new THREE.Object3D();
-  anchor.name = `anchor:${hotspot.id}`;
-  anchor.userData.partId = hotspot.id;
-  anchor.position.set(hotspot.position[0], hotspot.position[1], hotspot.position[2]);
-  root.add(anchor);
-  return {
-    id: hotspot.id,
-    label: hotspot.labelJa,
-    anchor,
-    base: new THREE.Vector3(hotspot.position[0], hotspot.position[1], hotspot.position[2]),
-  };
 }
 
 type FlowKind = 'hot' | 'cold' | 'bypass' | 'air';
@@ -296,13 +270,6 @@ export const coolingScene: SceneDefinition = {
     root.name = 'engine-04-root';
     const textures: THREE.Texture[] = [];
     const extraMaterials: THREE.Material[] = [];
-
-    /* ----------------------- ホットスポット用アンカー ----------------------- */
-    // hotspot.position を基準位置とし、毎フレーム layoutLabels() が画面空間で避让する
-    // （ラベル同士の重なり・画面端でのはみ出しを解消。部品との対応は保つ）。
-    // ラベル文字列は定義側の labelJa をそのまま使う（重複定義を避ける）。
-    const labelAnchors = coolingScene.hotspots.map((hotspot) => addAnchor(root, hotspot));
-    const hudObstacles: ScreenRect[] = [];
 
     /* ----------------------------- 流体マテリアル ----------------------------- */
     const jacketMat = createGlowMaterial(PALETTE.coolant, 0.45, { opacity: 0.34, transparent: true });
@@ -633,16 +600,6 @@ export const coolingScene: SceneDefinition = {
           }
           flow.attr.needsUpdate = true;
         }
-
-        /* ---- ラベル避让：カメラ／ウィンドウサイズが変わっても毎フレーム追従 ---- */
-        hudObstacles.length = 0;
-        hudObstacles.push(...collectHudObstacles(ctx.renderer));
-        // キャップ断面の説明プレートは文字が載るので、ラベルを重ねない
-        if (capPlate.group.visible) {
-          const plateRect = projectObjectRect(capPlate.group, ctx.camera, ctx.renderer);
-          if (plateRect) hudObstacles.push(plateRect);
-        }
-        layoutLabels(labelAnchors, ctx.camera, ctx.renderer, hudObstacles);
       },
       dispose() {
         for (const tex of textures) tex.dispose();

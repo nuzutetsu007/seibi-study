@@ -30,13 +30,12 @@ export default scene;               // 必须是 default 导出
 - 完整可复制模板：`src/three/kit/SCENE_TEMPLATE.ts`（1 参数 / 3 热点 / 2 预设 / 2 步骤 / flow+gauge+plate+explode+prefab）。
 - 只改自己的 `units/<unitId>.ts`；**不要改** `registry.ts` / `core/**` / `ThreeViewport.tsx` / `kit/**`。
 
-## 2. 标签：零代码自动避让
+## 2. 零件说明：点击模型，外置卡片懒加载
 
-`ThreeViewport` 会自动量 DOM 标签宽度、做贪心避让，保证标签互不重叠、不出视口、避开顶部标题/工具条/选中说明卡。
+模型上不显示任何浮动标签，避免遮挡。用户直接点击 3D 模型零件（raycast 拾取）后，`ThreeViewport` 才在画布外侧渲染一张说明卡（日/中/英文名称 + description）；未选中时不挂载卡片 DOM。
 
-- 你只需给 `hotspots[].position`（root 局部坐标锚点）或 `followPart: true`（root 内先序第一个 `userData.partId === hotspot.id` 的对象）。
-- **不要**再写 declutter / 屏幕空间避让 / 手改锚点坐标（engine-01…05 的旧 `declutter.ts` 仅作历史参考）。
-- 标签高度 30px、底边在锚点上方 10px、宽 ≈ 28 + 文字宽（日文约 13px/字，max-width 190，窄屏 130）；锚点尽量放在零件上方/周围，留出标签空间即可。
+- 你只需给 `hotspots[].labelJa` / `labelZh` / `labelEn` / `description` 与 `position` 或 `followPart: true`（root 内先序第一个 `userData.partId === hotspot.id` 的对象）。
+- **不要**再写 declutter / 屏幕空间避让 / 手改锚点坐标（旧 `declutter.ts` 已移除）。
 
 ## 3. Kit API 清单（`src/three/kit/index.ts` 汇总导出）
 
